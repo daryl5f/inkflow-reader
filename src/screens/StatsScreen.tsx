@@ -118,7 +118,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({
 
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 28 }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 116 }]}
         >
           {/* Today's Reading & Check-In Hero Card */}
           <View style={[styles.heroCard, { backgroundColor: chrome.cardBg }]}>

@@ -233,7 +233,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
 
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 28 }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 116 }]}
         >
           {/* Daily Reading Pulse Pill (links to Stats) */}
           <TouchableOpacity

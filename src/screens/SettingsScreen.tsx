@@ -68,7 +68,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 28 }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 116 }]}
         >
           {/* Section 1: General & Goal */}
           <View style={styles.sectionBlock}>

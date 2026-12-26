@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Platform,
   StyleSheet,
   Text,
   useColorScheme,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -54,11 +56,15 @@ import { buildSampleReadingStats, toDateKey } from './src/utils/stats';
 
 export default function App() {
   const systemScheme = useColorScheme();
+  const { width: winWidth } = useWindowDimensions();
 
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MainTabId>('bookshelf');
+  const [shellWidth, setShellWidth] = useState(winWidth);
+  const tabProgress = useRef(new Animated.Value(0)).current;
+  const viewportWidth = shellWidth > 0 ? shellWidth : winWidth;
 
   const [books, setBooks] = useState<Book[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, ReadingProgress>>({});
@@ -351,12 +357,18 @@ export default function App() {
 
   const isReaderActive = Boolean(activeBook && activeContent);
   const statusBarStyle = isReaderActive
-    ? READER_THEMES[settings.theme].isDark
+    ? (READER_THEMES[settings.theme] ?? READER_THEMES.paper).isDark
       ? 'light'
       : 'dark'
     : chrome.isDark
     ? 'light'
     : 'dark';
+
+  const tabTrackTranslateX = tabProgress.interpolate({
+    inputRange: [0, 1, 2],
+    outputRange: [0, -viewportWidth, -viewportWidth * 2],
+    extrapolate: 'clamp',
+  });
 
   if (loading) {
     return (
@@ -398,46 +410,78 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
         />
       ) : (
-        <View style={[styles.mainShell, { backgroundColor: chrome.groupedBg }]}>
-          <View style={styles.tabContent}>
-            {activeTab === 'bookshelf' ? (
-              <BookshelfScreen
-                books={books}
-                progressMap={progressMap}
-                bookmarks={bookmarks}
-                annotations={annotations}
-                stats={stats}
-                dailyGoalMinutes={preferences.dailyGoalMinutes}
-                chrome={chrome}
-                language={preferences.language}
-                importing={importing}
-                statusMessage={statusMessage}
-                onDismissStatus={() => setStatusMessage(null)}
-                onImportBook={handleImportBook}
-                onOpenBook={handleOpenBook}
-                onDeleteBook={handleDeleteBook}
-                onUpdateBookMeta={handleUpdateBookMeta}
-                onJumpToStats={() => setActiveTab('stats')}
-              />
-            ) : activeTab === 'stats' ? (
-              <StatsScreen
-                books={books}
-                annotations={annotations}
-                stats={stats}
-                dailyGoalMinutes={preferences.dailyGoalMinutes}
-                chrome={chrome}
-                language={preferences.language}
-                onCheckInToday={handleCheckInToday}
-                onOpenBookById={handleOpenBookById}
-                onJumpToSettings={() => setActiveTab('settings')}
-              />
-            ) : (
-              <SettingsScreen
-                preferences={preferences}
-                chrome={chrome}
-                onUpdatePreferences={handleUpdatePreferences}
-              />
-            )}
+        <View
+          style={[styles.mainShell, { backgroundColor: chrome.groupedBg }]}
+          onLayout={(e) => {
+            const w = e.nativeEvent.layout.width;
+            if (w > 0 && Math.abs(w - shellWidth) > 1) {
+              setShellWidth(w);
+            }
+          }}
+        >
+          {/* Smooth 60fps Horizontal Sliding Tab Viewport (content extends behind Liquid Glass bar!) */}
+          <View style={styles.tabViewport}>
+            <Animated.View
+              style={[
+                styles.tabTrack,
+                {
+                  width: viewportWidth * 3,
+                  transform: [{ translateX: tabTrackTranslateX }],
+                },
+              ]}
+            >
+              <View
+                style={[styles.tabPage, { width: viewportWidth }]}
+                pointerEvents={activeTab === 'bookshelf' ? 'auto' : 'none'}
+              >
+                <BookshelfScreen
+                  books={books}
+                  progressMap={progressMap}
+                  bookmarks={bookmarks}
+                  annotations={annotations}
+                  stats={stats}
+                  dailyGoalMinutes={preferences.dailyGoalMinutes}
+                  chrome={chrome}
+                  language={preferences.language}
+                  importing={importing}
+                  statusMessage={statusMessage}
+                  onDismissStatus={() => setStatusMessage(null)}
+                  onImportBook={handleImportBook}
+                  onOpenBook={handleOpenBook}
+                  onDeleteBook={handleDeleteBook}
+                  onUpdateBookMeta={handleUpdateBookMeta}
+                  onJumpToStats={() => setActiveTab('stats')}
+                />
+              </View>
+
+              <View
+                style={[styles.tabPage, { width: viewportWidth }]}
+                pointerEvents={activeTab === 'stats' ? 'auto' : 'none'}
+              >
+                <StatsScreen
+                  books={books}
+                  annotations={annotations}
+                  stats={stats}
+                  dailyGoalMinutes={preferences.dailyGoalMinutes}
+                  chrome={chrome}
+                  language={preferences.language}
+                  onCheckInToday={handleCheckInToday}
+                  onOpenBookById={handleOpenBookById}
+                  onJumpToSettings={() => setActiveTab('settings')}
+                />
+              </View>
+
+              <View
+                style={[styles.tabPage, { width: viewportWidth }]}
+                pointerEvents={activeTab === 'settings' ? 'auto' : 'none'}
+              >
+                <SettingsScreen
+                  preferences={preferences}
+                  chrome={chrome}
+                  onUpdatePreferences={handleUpdatePreferences}
+                />
+              </View>
+            </Animated.View>
           </View>
 
           <BottomTabBar
@@ -445,6 +489,7 @@ export default function App() {
             chrome={chrome}
             language={preferences.language}
             onSelectTab={setActiveTab}
+            tabProgress={tabProgress}
           />
         </View>
       )}
@@ -465,8 +510,18 @@ const styles = StyleSheet.create({
   },
   mainShell: {
     flex: 1,
+    position: 'relative',
   },
-  tabContent: {
+  tabViewport: {
     flex: 1,
+    overflow: 'hidden',
+  },
+  tabTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  tabPage: {
+    flex: 1,
+    height: '100%',
   },
 });
