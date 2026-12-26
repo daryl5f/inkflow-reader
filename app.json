@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "inkflow-reader",
+    "name": "墨韵阅读",
     "slug": "inkflow-reader",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },

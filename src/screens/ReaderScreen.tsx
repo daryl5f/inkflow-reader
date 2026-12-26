@@ -1,0 +1,1392 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AnnotationModal } from '../components/AnnotationModal';
+import { PdfOriginalViewer } from '../components/PdfOriginalViewer';
+import { ReaderDrawerModal } from '../components/ReaderDrawerModal';
+import { ReaderSettingsModal } from '../components/ReaderSettingsModal';
+import { SearchModal } from '../components/SearchModal';
+import { TtsControlBar } from '../components/TtsControlBar';
+import { READER_THEMES, resolveFontFamily } from '../constants/themes';
+import { speakText, stopSpeaking } from '../services/ttsService';
+import {
+  Annotation,
+  Book,
+  BookContent,
+  Bookmark,
+  ContentBlock,
+  HighlightColor,
+  ReaderSettings,
+  ReadingProgress,
+} from '../types/book';
+import { paginateChapterBlocks } from '../utils/pagination';
+
+interface ReaderScreenProps {
+  book: Book;
+  content: BookContent;
+  initialProgress?: ReadingProgress;
+  bookmarks: Bookmark[];
+  annotations: Annotation[];
+  settings: ReaderSettings;
+  onBack: () => void;
+  onUpdateProgress: (progress: ReadingProgress) => void;
+  onToggleBookmark: (chapterIndex: number, chapterTitle: string, excerpt: string) => void;
+  onDeleteBookmark: (bookmarkId: string) => void;
+  onSaveAnnotation: (payload: {
+    existingId?: string;
+    chapterIndex: number;
+    chapterTitle: string;
+    blockIndex: number;
+    quote: string;
+    note: string;
+    color: HighlightColor;
+  }) => void;
+  onDeleteAnnotation: (annotationId: string) => void;
+  onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
+}
+
+const TTS_RATES = [0.75, 1.0, 1.25, 1.5, 2.0];
+
+export const ReaderScreen: React.FC<ReaderScreenProps> = ({
+  book,
+  content,
+  initialProgress,
+  bookmarks,
+  annotations,
+  settings,
+  onBack,
+  onUpdateProgress,
+  onToggleBookmark,
+  onDeleteBookmark,
+  onSaveAnnotation,
+  onDeleteAnnotation,
+  onUpdateSettings,
+}) => {
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const theme = READER_THEMES[settings.theme];
+  const fontFamily = resolveFontFamily(settings.fontFamily);
+
+  const chapters = content.chapters;
+  const maxChapterIdx = Math.max(0, chapters.length - 1);
+
+  const [chapterIndex, setChapterIndex] = useState(
+    Math.min(initialProgress?.chapterIndex ?? 0, maxChapterIdx)
+  );
+  const [pageIndex, setPageIndex] = useState(initialProgress?.pageIndex ?? 0);
+  const [showChrome, setShowChrome] = useState(true);
+  const [pdfViewMode, setPdfViewMode] = useState<'original' | 'reflow'>('reflow');
+
+  const [drawerVisible, setDrawerVisible] = useState(false);
+  const [drawerInitialTab, setDrawerInitialTab] = useState<'toc' | 'bookmarks' | 'notes'>('toc');
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const [searchVisible, setSearchVisible] = useState(false);
+  const [focusedBlockIndex, setFocusedBlockIndex] = useState<number | null>(null);
+
+  const [selectedBlockForNote, setSelectedBlockForNote] = useState<{
+    blockIndex: number;
+    quote: string;
+    existing: Annotation | null;
+  } | null>(null);
+
+  // TTS state
+  const [ttsActive, setTtsActive] = useState(false);
+  const [ttsPlaying, setTtsPlaying] = useState(false);
+  const [ttsBlockIndex, setTtsBlockIndex] = useState(0);
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const ttsPlayingRef = useRef(false);
+  const chapterIndexRef = useRef(chapterIndex);
+  const settingsRef = useRef(settings);
+
+  useEffect(() => {
+    ttsPlayingRef.current = ttsPlaying;
+  }, [ttsPlaying]);
+
+  useEffect(() => {
+    chapterIndexRef.current = chapterIndex;
+  }, [chapterIndex]);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, []);
+
+  const currentChapter = chapters[chapterIndex] ?? chapters[0];
+
+  const bookBookmarks = useMemo(
+    () => bookmarks.filter((bm) => bm.bookId === book.id),
+    [bookmarks, book.id]
+  );
+
+  const bookAnnotations = useMemo(
+    () => annotations.filter((a) => a.bookId === book.id),
+    [annotations, book.id]
+  );
+
+  const chapterAnnotationsMap = useMemo(() => {
+    const map = new Map<number, Annotation>();
+    for (const ann of bookAnnotations) {
+      if (ann.chapterIndex === chapterIndex) {
+        map.set(ann.blockIndex, ann);
+      }
+    }
+    return map;
+  }, [bookAnnotations, chapterIndex]);
+
+  const isCurrentChapterBookmarked = useMemo(
+    () => bookBookmarks.some((bm) => bm.chapterIndex === chapterIndex),
+    [bookBookmarks, chapterIndex]
+  );
+
+  const pages = useMemo(() => {
+    if (!currentChapter) return [[]];
+    const effectiveWidth = Math.min(width, 720);
+    return paginateChapterBlocks(
+      currentChapter.blocks,
+      effectiveWidth,
+      height - insets.top - insets.bottom,
+      settings.fontSize,
+      settings.lineHeight,
+      settings.paragraphSpacing,
+      settings.horizontalPadding
+    );
+  }, [
+    currentChapter,
+    width,
+    height,
+    insets.top,
+    insets.bottom,
+    settings.fontSize,
+    settings.lineHeight,
+    settings.paragraphSpacing,
+    settings.horizontalPadding,
+  ]);
+
+  const safePageIndex = Math.min(pageIndex, Math.max(0, pages.length - 1));
+
+  useEffect(() => {
+    if (!currentChapter) return;
+    const chapterFraction =
+      settings.readingMode === 'paged' && pages.length > 0
+        ? (safePageIndex + 1) / pages.length
+        : 0.5;
+    const rawPercent = ((chapterIndex + chapterFraction) / Math.max(1, chapters.length)) * 100;
+    const percent = Math.min(100, Math.max(1, Math.round(rawPercent)));
+
+    onUpdateProgress({
+      bookId: book.id,
+      chapterIndex,
+      pageIndex: safePageIndex,
+      scrollOffset: 0,
+      percent,
+      updatedAt: Date.now(),
+    });
+  }, [
+    book.id,
+    chapterIndex,
+    safePageIndex,
+    pages.length,
+    chapters.length,
+    settings.readingMode,
+    currentChapter,
+    onUpdateProgress,
+  ]);
+
+  const goToChapter = useCallback(
+    (nextIndex: number, targetPage = 0, targetBlock: number | null = null) => {
+      const clamped = Math.max(0, Math.min(maxChapterIdx, nextIndex));
+      setChapterIndex(clamped);
+      setPageIndex(targetPage);
+      setFocusedBlockIndex(targetBlock);
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    },
+    [maxChapterIdx]
+  );
+
+  const speakBlockAt = useCallback(
+    (chIdx: number, bIdx: number) => {
+      const ch = chapters[chIdx];
+      if (!ch) return;
+
+      let cursor = bIdx;
+      while (cursor < ch.blocks.length) {
+        const blk = ch.blocks[cursor];
+        if (blk.type !== 'divider' && blk.text.trim().length > 0) {
+          break;
+        }
+        cursor += 1;
+      }
+
+      if (cursor >= ch.blocks.length) {
+        if (settingsRef.current.ttsAutoNextChapter && chIdx + 1 < chapters.length) {
+          const nextCh = chIdx + 1;
+          setChapterIndex(nextCh);
+          setPageIndex(0);
+          setTtsBlockIndex(0);
+          speakBlockAt(nextCh, 0);
+        } else {
+          setTtsPlaying(false);
+        }
+        return;
+      }
+
+      const block = ch.blocks[cursor];
+      if (block.type === 'divider') return;
+
+      setTtsBlockIndex(cursor);
+      setTtsActive(true);
+      setTtsPlaying(true);
+      ttsPlayingRef.current = true;
+
+      speakText(block.text, {
+        rate: settingsRef.current.ttsRate,
+        pitch: settingsRef.current.ttsPitch,
+        onDone: () => {
+          if (!ttsPlayingRef.current) return;
+          speakBlockAt(chapterIndexRef.current, cursor + 1);
+        },
+        onError: () => {
+          setTtsPlaying(false);
+          ttsPlayingRef.current = false;
+        },
+      });
+    },
+    [chapters]
+  );
+
+  const handleToggleTtsFromHeader = () => {
+    if (ttsActive && ttsPlaying) {
+      stopSpeaking();
+      setTtsPlaying(false);
+      ttsPlayingRef.current = false;
+      return;
+    }
+    if (book.format === 'pdf' && pdfViewMode === 'original') {
+      setPdfViewMode('reflow');
+    }
+    speakBlockAt(chapterIndex, ttsActive ? ttsBlockIndex : 0);
+  };
+
+  const handleStopTts = () => {
+    stopSpeaking();
+    setTtsPlaying(false);
+    setTtsActive(false);
+    ttsPlayingRef.current = false;
+  };
+
+  const handleToggleTtsPlay = () => {
+    if (ttsPlaying) {
+      stopSpeaking();
+      setTtsPlaying(false);
+      ttsPlayingRef.current = false;
+    } else {
+      speakBlockAt(chapterIndex, ttsBlockIndex);
+    }
+  };
+
+  const handleCycleTtsRate = () => {
+    const idx = TTS_RATES.findIndex((r) => Math.abs(r - settings.ttsRate) < 0.05);
+    const nextRate = TTS_RATES[(idx + 1) % TTS_RATES.length];
+    onUpdateSettings({ ttsRate: nextRate });
+    if (ttsPlaying) {
+      settingsRef.current = { ...settingsRef.current, ttsRate: nextRate };
+      speakBlockAt(chapterIndex, ttsBlockIndex);
+    }
+  };
+
+  const handlePrevPage = () => {
+    if (safePageIndex > 0) {
+      setPageIndex(safePageIndex - 1);
+    } else if (chapterIndex > 0) {
+      goToChapter(chapterIndex - 1, 0);
+    }
+  };
+
+  const handleNextPage = () => {
+    if (safePageIndex + 1 < pages.length) {
+      setPageIndex(safePageIndex + 1);
+    } else if (chapterIndex < maxChapterIdx) {
+      goToChapter(chapterIndex + 1, 0);
+    }
+  };
+
+  const handleJumpToBlock = (targetChapterIdx: number, targetBlockIdx: number) => {
+    if (book.format === 'pdf' && pdfViewMode === 'original') {
+      setPdfViewMode('reflow');
+    }
+    if (settings.readingMode === 'paged') {
+      const targetChapter = chapters[targetChapterIdx];
+      if (targetChapter) {
+        const computedPages = paginateChapterBlocks(
+          targetChapter.blocks,
+          Math.min(width, 720),
+          height - insets.top - insets.bottom,
+          settings.fontSize,
+          settings.lineHeight,
+          settings.paragraphSpacing,
+          settings.horizontalPadding
+        );
+        const foundPage = computedPages.findIndex((p) =>
+          p.some((item) => item.blockIndex === targetBlockIdx)
+        );
+        goToChapter(targetChapterIdx, foundPage >= 0 ? foundPage : 0, targetBlockIdx);
+        return;
+      }
+    }
+    goToChapter(targetChapterIdx, 0, targetBlockIdx);
+  };
+
+  const handleBlockPress = (blockIndex: number, block: ContentBlock) => {
+    if (block.type === 'divider') return;
+    setSelectedBlockForNote({
+      blockIndex,
+      quote: block.text,
+      existing: chapterAnnotationsMap.get(blockIndex) ?? null,
+    });
+  };
+
+  const renderBlock = (block: ContentBlock, blockIndex: number) => {
+    if (block.type === 'divider') {
+      return (
+        <View
+          key={`blk-${blockIndex}`}
+          style={[styles.divider, { backgroundColor: theme.border }]}
+        />
+      );
+    }
+
+    const annotation = chapterAnnotationsMap.get(blockIndex);
+    const isTtsSpeaking = ttsActive && ttsBlockIndex === blockIndex;
+    const isSearchFocused = focusedBlockIndex === blockIndex;
+
+    const highlightBg = annotation
+      ? theme.highlights[annotation.color].bg
+      : isTtsSpeaking
+      ? theme.ttsActiveBg
+      : isSearchFocused
+      ? theme.accentSoft
+      : 'transparent';
+
+    const leftBorderColor = annotation
+      ? theme.highlights[annotation.color].border
+      : isTtsSpeaking
+      ? theme.accent
+      : 'transparent';
+
+    const commonLineHeight = Math.round(settings.fontSize * settings.lineHeight);
+
+    const renderInnerContent = () => {
+      if (block.type === 'heading') {
+        const scale = block.level === 1 ? 1.42 : block.level === 2 ? 1.24 : 1.1;
+        return (
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.headingText,
+              {
+                color: theme.text,
+                fontSize: Math.round(settings.fontSize * scale),
+                lineHeight: Math.round(settings.fontSize * scale * 1.38),
+                fontFamily,
+              },
+            ]}
+          >
+            {block.text}
+          </Text>
+        );
+      }
+
+      if (block.type === 'quote') {
+        return (
+          <View
+            style={[
+              styles.quoteBlock,
+              {
+                borderLeftColor: theme.accent,
+                backgroundColor: theme.surface,
+              },
+            ]}
+          >
+            <Text
+              style={{
+                color: theme.textSecondary,
+                fontSize: settings.fontSize - 1,
+                lineHeight: commonLineHeight,
+                fontStyle: 'italic',
+                fontFamily,
+              }}
+            >
+              {block.text}
+            </Text>
+          </View>
+        );
+      }
+
+      if (block.type === 'code') {
+        return (
+          <View
+            style={[
+              styles.codeBlock,
+              { backgroundColor: theme.codeBg, borderColor: theme.border },
+            ]}
+          >
+            {block.language ? (
+              <Text style={[styles.codeLang, { color: theme.textSecondary }]}>
+                {block.language}
+              </Text>
+            ) : null}
+            <Text
+              style={[
+                styles.codeText,
+                {
+                  color: theme.text,
+                  fontSize: Math.max(12, settings.fontSize - 4),
+                },
+              ]}
+            >
+              {block.text}
+            </Text>
+          </View>
+        );
+      }
+
+      if (block.type === 'list_item') {
+        return (
+          <View style={styles.listItemRow}>
+            <Text
+              style={{
+                color: theme.accent,
+                fontSize: settings.fontSize,
+                lineHeight: commonLineHeight,
+                fontWeight: '700',
+                minWidth: 20,
+              }}
+            >
+              {block.ordered ? `${block.index ?? 1}.` : '•'}
+            </Text>
+            <Text
+              style={{
+                flex: 1,
+                color: theme.text,
+                fontSize: settings.fontSize,
+                lineHeight: commonLineHeight,
+                fontFamily,
+              }}
+            >
+              {block.text}
+            </Text>
+          </View>
+        );
+      }
+
+      if (block.runs && block.runs.length > 0) {
+        return (
+          <Text
+            style={{
+              color: theme.text,
+              fontSize: settings.fontSize,
+              lineHeight: commonLineHeight,
+              fontFamily,
+            }}
+          >
+            {block.runs.map((run, rIdx) => (
+              <Text
+                key={rIdx}
+                style={[
+                  run.bold && { fontWeight: '700' },
+                  run.italic && { fontStyle: 'italic' },
+                  run.code && {
+                    backgroundColor: theme.codeBg,
+                    color: theme.accent,
+                    fontFamily: resolveFontFamily('mono'),
+                    fontSize: Math.max(13, settings.fontSize - 2),
+                  },
+                ]}
+              >
+                {run.text}
+              </Text>
+            ))}
+          </Text>
+        );
+      }
+
+      return (
+        <Text
+          style={{
+            color: theme.text,
+            fontSize: settings.fontSize,
+            lineHeight: commonLineHeight,
+            fontFamily,
+          }}
+        >
+          {block.text}
+        </Text>
+      );
+    };
+
+    return (
+      <TouchableOpacity
+        key={`blk-${blockIndex}`}
+        accessibilityRole="button"
+        accessibilityHint="轻点添加或编辑划线与读书笔记"
+        activeOpacity={0.84}
+        onPress={() => handleBlockPress(blockIndex, block)}
+        style={[
+          styles.blockWrapper,
+          {
+            marginBottom: settings.paragraphSpacing,
+            backgroundColor: highlightBg,
+            borderLeftColor: leftBorderColor,
+            borderLeftWidth: annotation || isTtsSpeaking ? 3 : 0,
+            paddingHorizontal: annotation || isTtsSpeaking || isSearchFocused ? 12 : 0,
+            paddingVertical: annotation || isTtsSpeaking || isSearchFocused ? 8 : 0,
+          },
+        ]}
+      >
+        {renderInnerContent()}
+        {annotation?.note ? (
+          <View
+            style={[
+              styles.inlineNotePill,
+              { backgroundColor: theme.elevatedSurface, borderColor: theme.border },
+            ]}
+          >
+            <Ionicons name="create-outline" size={14} color={theme.accent} />
+            <Text style={[styles.inlineNoteText, { color: theme.textSecondary }]} numberOfLines={2}>
+              {annotation.note}
+            </Text>
+          </View>
+        ) : null}
+      </TouchableOpacity>
+    );
+  };
+
+  const chapterProgressPercent = Math.round(
+    ((chapterIndex + 1) / Math.max(1, chapters.length)) * 100
+  );
+
+  return (
+    <View style={[styles.root, { backgroundColor: theme.background }]}>
+      {/* Top Toolbar (Monochromatic, 44pt targets per toolbars.md & buttons.md) */}
+      {showChrome ? (
+        <View
+          style={[
+            styles.topBar,
+            {
+              paddingTop: Math.max(insets.top, 8),
+              backgroundColor: theme.surface,
+              borderBottomColor: theme.border,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="返回书架"
+            onPress={onBack}
+            style={styles.topIconBtn}
+          >
+            <Ionicons name="chevron-back" size={24} color={theme.text} />
+          </TouchableOpacity>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="隐藏工具栏进入沉浸阅读"
+            onPress={() => setShowChrome(false)}
+            style={styles.topCenter}
+          >
+            <Text style={[styles.topBookTitle, { color: theme.text }]} numberOfLines={1}>
+              {book.title}
+            </Text>
+            <Text
+              style={[styles.topChapterTitle, { color: theme.textSecondary }]}
+              numberOfLines={1}
+            >
+              {currentChapter?.title ?? ''}
+            </Text>
+          </Pressable>
+
+          <View style={styles.topRightActions}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="全文搜索"
+              onPress={() => setSearchVisible(true)}
+              style={styles.topIconBtn}
+            >
+              <Ionicons name="search-outline" size={21} color={theme.text} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={ttsPlaying ? '暂停语音朗读' : '开始语音朗读'}
+              onPress={handleToggleTtsFromHeader}
+              style={styles.topIconBtn}
+            >
+              <Ionicons
+                name={ttsPlaying ? 'volume-high' : 'headset-outline'}
+                size={21}
+                color={ttsActive ? theme.accent : theme.text}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={isCurrentChapterBookmarked ? '取消本章书签' : '添加本章书签'}
+              accessibilityState={{ selected: isCurrentChapterBookmarked }}
+              onPress={() => {
+                if (!currentChapter) return;
+                const firstPara =
+                  currentChapter.blocks.find((b) => b.type === 'paragraph')?.text ??
+                  currentChapter.title;
+                onToggleBookmark(chapterIndex, currentChapter.title, firstPara.slice(0, 80));
+              }}
+              style={styles.topIconBtn}
+            >
+              <Ionicons
+                name={isCurrentChapterBookmarked ? 'bookmark' : 'bookmark-outline'}
+                size={21}
+                color={isCurrentChapterBookmarked ? theme.accent : theme.text}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : (
+        <View
+          style={[
+            styles.minimalStatusBar,
+            { paddingTop: Math.max(insets.top, 6), paddingHorizontal: settings.horizontalPadding },
+          ]}
+        >
+          <Text style={[styles.minimalText, { color: theme.textSecondary }]} numberOfLines={1}>
+            {currentChapter?.title}
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="显示阅读工具栏"
+            onPress={() => setShowChrome(true)}
+            style={styles.restoreMenuBtn}
+          >
+            <Text style={[styles.minimalActionText, { color: theme.accent }]}>显示工具栏</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Apple-style Segmented Control for PDF Dual Mode */}
+      {book.format === 'pdf' && content.pdfBase64 ? (
+        <View
+          style={[
+            styles.pdfModeWrap,
+            { backgroundColor: theme.surface, borderBottomColor: theme.border },
+          ]}
+        >
+          <View style={[styles.pdfSegmentTrack, { backgroundColor: theme.segmentTrack }]}>
+            {[
+              { id: 'original' as const, icon: 'document-outline' as const, label: '原版 PDF' },
+              { id: 'reflow' as const, icon: 'reader-outline' as const, label: '重排文本' },
+            ].map((mode) => {
+              const active = pdfViewMode === mode.id;
+              return (
+                <TouchableOpacity
+                  key={mode.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setPdfViewMode(mode.id)}
+                  style={[
+                    styles.pdfModeBtn,
+                    active && [
+                      styles.pdfModeBtnActive,
+                      { backgroundColor: theme.segmentSelected },
+                    ],
+                  ]}
+                >
+                  <Ionicons
+                    name={mode.icon}
+                    size={15}
+                    color={active ? theme.text : theme.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.pdfModeText,
+                      {
+                        color: active ? theme.text : theme.textSecondary,
+                        fontWeight: active ? '600' : '500',
+                      },
+                    ]}
+                  >
+                    {mode.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
+      {/* Main Reading Canvas (Distraction-free, pure content) */}
+      <View style={styles.canvasWrap}>
+        {book.format === 'pdf' && pdfViewMode === 'original' && content.pdfBase64 ? (
+          <PdfOriginalViewer
+            pdfBase64={content.pdfBase64}
+            pageNumber={chapterIndex + 1}
+            totalPages={chapters.length}
+            themeId={settings.theme}
+            onSwitchToReflow={() => setPdfViewMode('reflow')}
+          />
+        ) : settings.readingMode === 'scroll' ? (
+          <ScrollView
+            ref={scrollRef}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.scrollBody,
+              {
+                paddingHorizontal: settings.horizontalPadding,
+                paddingBottom: 96,
+              },
+            ]}
+          >
+            {currentChapter?.blocks.map((block, idx) => renderBlock(block, idx))}
+
+            {/* Chapter Navigation Footer */}
+            <View style={[styles.chapterFooter, { borderTopColor: theme.border }]}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="上一章"
+                disabled={chapterIndex <= 0}
+                onPress={() => goToChapter(chapterIndex - 1)}
+                style={[
+                  styles.chapterNavBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    opacity: chapterIndex <= 0 ? 0.4 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="chevron-back" size={18} color={theme.text} />
+                <Text style={[styles.chapterNavText, { color: theme.text }]}>上一章</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="下一章"
+                disabled={chapterIndex >= maxChapterIdx}
+                onPress={() => goToChapter(chapterIndex + 1)}
+                style={[
+                  styles.chapterNavBtn,
+                  {
+                    backgroundColor: theme.accentFill,
+                    borderColor: theme.accentFill,
+                    opacity: chapterIndex >= maxChapterIdx ? 0.4 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.chapterNavText, { color: '#FFFFFF' }]}>下一章</Text>
+                <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        ) : (
+          /* Paged Mode */
+          <View style={styles.pagedContainer}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.pagedContent,
+                { paddingHorizontal: settings.horizontalPadding },
+              ]}
+            >
+              {(pages[safePageIndex] ?? []).map((item) =>
+                renderBlock(item.block, item.blockIndex)
+              )}
+            </ScrollView>
+
+            <View
+              style={[
+                styles.pagedControlRow,
+                { borderTopColor: theme.border, backgroundColor: theme.background },
+              ]}
+            >
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="上一页"
+                onPress={handlePrevPage}
+                disabled={chapterIndex === 0 && safePageIndex === 0}
+                style={[
+                  styles.pageFlipBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    opacity: chapterIndex === 0 && safePageIndex === 0 ? 0.4 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="chevron-back" size={17} color={theme.text} />
+                <Text style={[styles.pageFlipText, { color: theme.text }]}>上一页</Text>
+              </TouchableOpacity>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="切换工具栏显隐"
+                onPress={() => setShowChrome((prev) => !prev)}
+                style={styles.pageCenterTap}
+              >
+                <Text style={[styles.pageIndicator, { color: theme.textSecondary }]}>
+                  第 {safePageIndex + 1} / {pages.length} 页 · {chapterIndex + 1}/{chapters.length} 章
+                </Text>
+              </Pressable>
+
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="下一页"
+                onPress={handleNextPage}
+                disabled={chapterIndex === maxChapterIdx && safePageIndex + 1 >= pages.length}
+                style={[
+                  styles.pageFlipBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    opacity:
+                      chapterIndex === maxChapterIdx && safePageIndex + 1 >= pages.length ? 0.4 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.pageFlipText, { color: theme.text }]}>下一页</Text>
+                <Ionicons name="chevron-forward" size={17} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* Floating TTS Player */}
+      {ttsActive ? (
+        <View style={styles.ttsWrap}>
+          <TtsControlBar
+            isPlaying={ttsPlaying}
+            currentBlockIndex={ttsBlockIndex}
+            totalBlocks={currentChapter?.blocks.length ?? 1}
+            rate={settings.ttsRate}
+            autoNextChapter={settings.ttsAutoNextChapter}
+            themeId={settings.theme}
+            onTogglePlay={handleToggleTtsPlay}
+            onPrev={() => speakBlockAt(chapterIndex, Math.max(0, ttsBlockIndex - 1))}
+            onNext={() => speakBlockAt(chapterIndex, ttsBlockIndex + 1)}
+            onCycleRate={handleCycleTtsRate}
+            onToggleAutoNext={() =>
+              onUpdateSettings({ ttsAutoNextChapter: !settings.ttsAutoNextChapter })
+            }
+            onStop={handleStopTts}
+          />
+        </View>
+      ) : null}
+
+      {/* Bottom Toolbar */}
+      {showChrome ? (
+        <View
+          style={[
+            styles.bottomBar,
+            {
+              paddingBottom: Math.max(insets.bottom, 10),
+              backgroundColor: theme.surface,
+              borderTopColor: theme.border,
+            },
+          ]}
+        >
+          <View style={styles.progressBarRow}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="跳到上一章"
+              disabled={chapterIndex <= 0}
+              onPress={() => goToChapter(chapterIndex - 1)}
+              style={styles.scrubActionBtn}
+            >
+              <Text
+                style={[
+                  styles.scrubBtn,
+                  {
+                    color: theme.textSecondary,
+                    opacity: chapterIndex <= 0 ? 0.35 : 1,
+                  },
+                ]}
+              >
+                上一章
+              </Text>
+            </TouchableOpacity>
+
+            <View style={styles.scrubCenter}>
+              <View style={[styles.scrubTrack, { backgroundColor: theme.segmentTrack }]}>
+                <View
+                  style={[
+                    styles.scrubFill,
+                    { backgroundColor: theme.accentFill, width: `${chapterProgressPercent}%` },
+                  ]}
+                />
+              </View>
+              <Text style={[styles.scrubMeta, { color: theme.textSecondary }]}>
+                {chapterIndex + 1} / {chapters.length} ({chapterProgressPercent}%)
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="跳到下一章"
+              disabled={chapterIndex >= maxChapterIdx}
+              onPress={() => goToChapter(chapterIndex + 1)}
+              style={[styles.scrubActionBtn, styles.scrubActionRight]}
+            >
+              <Text
+                style={[
+                  styles.scrubBtn,
+                  {
+                    color: theme.textSecondary,
+                    opacity: chapterIndex >= maxChapterIdx ? 0.35 : 1,
+                  },
+                ]}
+              >
+                下一章
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.bottomActions}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="打开章节目录"
+              style={styles.bottomActionBtn}
+              onPress={() => {
+                setDrawerInitialTab('toc');
+                setDrawerVisible(true);
+              }}
+            >
+              <Ionicons name="list-outline" size={21} color={theme.text} />
+              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>目录</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`打开划线笔记，共 ${bookAnnotations.length} 条`}
+              style={styles.bottomActionBtn}
+              onPress={() => {
+                setDrawerInitialTab('notes');
+                setDrawerVisible(true);
+              }}
+            >
+              <Ionicons name="create-outline" size={21} color={theme.text} />
+              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
+                笔记{bookAnnotations.length > 0 ? `(${bookAnnotations.length})` : ''}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="打开排版与主题设置"
+              style={styles.bottomActionBtn}
+              onPress={() => setSettingsVisible(true)}
+            >
+              <Ionicons name="text-outline" size={21} color={theme.text} />
+              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>排版</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={
+                settings.readingMode === 'paged' ? '切换为上下滚动模式' : '切换为左右翻页模式'
+              }
+              style={styles.bottomActionBtn}
+              onPress={() =>
+                onUpdateSettings({
+                  readingMode: settings.readingMode === 'scroll' ? 'paged' : 'scroll',
+                })
+              }
+            >
+              <Ionicons
+                name={settings.readingMode === 'paged' ? 'albums-outline' : 'swap-vertical-outline'}
+                size={21}
+                color={theme.text}
+              />
+              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
+                {settings.readingMode === 'paged' ? '翻页' : '滚动'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={ttsPlaying ? '暂停听书' : '开始听书'}
+              style={styles.bottomActionBtn}
+              onPress={handleToggleTtsFromHeader}
+            >
+              <Ionicons
+                name={ttsPlaying ? 'pause-circle-outline' : 'headset-outline'}
+                size={21}
+                color={ttsActive ? theme.accent : theme.text}
+              />
+              <Text
+                style={[
+                  styles.bottomActionLabel,
+                  { color: ttsActive ? theme.accent : theme.textSecondary },
+                ]}
+              >
+                听书
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Sheets */}
+      <ReaderDrawerModal
+        visible={drawerVisible}
+        initialTab={drawerInitialTab}
+        bookTitle={book.title}
+        chapters={chapters}
+        currentChapterIndex={chapterIndex}
+        bookmarks={bookBookmarks}
+        annotations={bookAnnotations}
+        themeId={settings.theme}
+        onSelectChapter={(idx) => goToChapter(idx, 0)}
+        onSelectAnnotation={handleJumpToBlock}
+        onDeleteBookmark={onDeleteBookmark}
+        onDeleteAnnotation={onDeleteAnnotation}
+        onClose={() => setDrawerVisible(false)}
+      />
+
+      <ReaderSettingsModal
+        visible={settingsVisible}
+        settings={settings}
+        onUpdate={onUpdateSettings}
+        onClose={() => setSettingsVisible(false)}
+      />
+
+      <SearchModal
+        visible={searchVisible}
+        chapters={chapters}
+        themeId={settings.theme}
+        onSelectResult={handleJumpToBlock}
+        onClose={() => setSearchVisible(false)}
+      />
+
+      <AnnotationModal
+        visible={selectedBlockForNote !== null}
+        quote={selectedBlockForNote?.quote ?? ''}
+        existingAnnotation={selectedBlockForNote?.existing}
+        themeId={settings.theme}
+        onSave={(color, note) => {
+          if (!selectedBlockForNote || !currentChapter) return;
+          onSaveAnnotation({
+            existingId: selectedBlockForNote.existing?.id,
+            chapterIndex,
+            chapterTitle: currentChapter.title,
+            blockIndex: selectedBlockForNote.blockIndex,
+            quote: selectedBlockForNote.quote,
+            note,
+            color,
+          });
+        }}
+        onDelete={() => {
+          if (selectedBlockForNote?.existing) {
+            onDeleteAnnotation(selectedBlockForNote.existing.id);
+          }
+        }}
+        onSpeakFromHere={() => {
+          if (selectedBlockForNote) {
+            speakBlockAt(chapterIndex, selectedBlockForNote.blockIndex);
+          }
+        }}
+        onClose={() => setSelectedBlockForNote(null)}
+      />
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 4,
+  },
+  topIconBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+  },
+  topCenter: {
+    flex: 1,
+    paddingHorizontal: 4,
+  },
+  topBookTitle: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  topChapterTitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 1,
+  },
+  topRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  minimalStatusBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+  },
+  minimalText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  restoreMenuBtn: {
+    height: 44,
+    paddingLeft: 12,
+    justifyContent: 'center',
+  },
+  minimalActionText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  pdfModeWrap: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  pdfSegmentTrack: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    padding: 3,
+    height: 38,
+    gap: 2,
+    maxWidth: 420,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  pdfModeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 8,
+  },
+  pdfModeBtnActive: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  pdfModeText: {
+    fontSize: 13,
+  },
+  canvasWrap: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  scrollBody: {
+    paddingTop: 22,
+  },
+  blockWrapper: {
+    borderRadius: 10,
+  },
+  headingText: {
+    fontWeight: '700',
+    letterSpacing: -0.2,
+    marginTop: 4,
+  },
+  quoteBlock: {
+    borderLeftWidth: 3,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  codeBlock: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    padding: 14,
+    gap: 6,
+  },
+  codeLang: {
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
+  codeText: {
+    fontFamily: resolveFontFamily('mono'),
+    lineHeight: 20,
+  },
+  listItemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 18,
+  },
+  inlineNotePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  inlineNoteText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  chapterFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingTop: 24,
+    marginTop: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  chapterNavBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  chapterNavText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  pagedContainer: {
+    flex: 1,
+  },
+  pagedContent: {
+    paddingTop: 20,
+    paddingBottom: 16,
+  },
+  pagedControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  pageFlipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  pageFlipText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  pageCenterTap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+  },
+  pageIndicator: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  ttsWrap: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  bottomBar: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 8,
+    paddingHorizontal: 12,
+    gap: 4,
+  },
+  progressBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  scrubActionBtn: {
+    minWidth: 52,
+    height: 36,
+    justifyContent: 'center',
+  },
+  scrubActionRight: {
+    alignItems: 'flex-end',
+  },
+  scrubBtn: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  scrubCenter: {
+    flex: 1,
+    gap: 4,
+  },
+  scrubTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  scrubFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  scrubMeta: {
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  bottomActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  bottomActionBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minWidth: 56,
+    minHeight: 46,
+  },
+  bottomActionLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+});
