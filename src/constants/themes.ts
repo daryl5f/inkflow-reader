@@ -315,6 +315,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   horizontalPadding: 20,
   fontFamily: 'serif',
   readingMode: 'paged',
+  pageTurnStyle: 'slide',
   brightness: 1.0,
   fontWeight: 'regular',
   firstLineIndent: false,

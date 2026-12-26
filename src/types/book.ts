@@ -164,6 +164,7 @@ export interface Annotation {
 export type ReaderThemeId = 'paper' | 'sepia' | 'sage' | 'night';
 export type FontFamilyId = 'system' | 'serif' | 'sans' | 'mono';
 export type ReadingMode = 'scroll' | 'paged';
+export type PageTurnStyle = 'slide' | 'instant' | 'scroll';
 
 export interface ReaderSettings {
   theme: ReaderThemeId;
@@ -173,6 +174,7 @@ export interface ReaderSettings {
   horizontalPadding: number;
   fontFamily: FontFamilyId;
   readingMode: ReadingMode;
+  pageTurnStyle?: PageTurnStyle;
   brightness: number; // 0.45..1.0 screen dimmer multiplier
   fontWeight: 'regular' | 'medium';
   firstLineIndent: boolean;

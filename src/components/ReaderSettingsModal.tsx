@@ -256,21 +256,40 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
               </View>
             </View>
 
-            {/* Reading Mode */}
+            {/* Page-Turn Style (ZenReader 3-mode selector) */}
             <View style={styles.row}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.pageTurn}</Text>
               <View style={[styles.segmentTrack, { backgroundColor: theme.segmentTrack }]}>
                 {[
-                  { id: 'paged' as const, label: t.reader.pagedOption },
-                  { id: 'scroll' as const, label: t.reader.scrollOption },
+                  {
+                    id: 'slide' as const,
+                    label: language === 'en' ? 'Slide' : '左右滑动',
+                  },
+                  {
+                    id: 'instant' as const,
+                    label: language === 'en' ? 'Instant' : '无动画',
+                  },
+                  {
+                    id: 'scroll' as const,
+                    label: t.reader.scrollOption,
+                  },
                 ].map((mode) => {
-                  const active = settings.readingMode === mode.id;
+                  const currentStyle =
+                    settings.readingMode === 'scroll'
+                      ? 'scroll'
+                      : settings.pageTurnStyle ?? 'slide';
+                  const active = currentStyle === mode.id;
                   return (
                     <TouchableOpacity
                       key={mode.id}
                       accessibilityRole="tab"
                       accessibilityState={{ selected: active }}
-                      onPress={() => onUpdate({ readingMode: mode.id })}
+                      onPress={() =>
+                        onUpdate({
+                          readingMode: mode.id === 'scroll' ? 'scroll' : 'paged',
+                          pageTurnStyle: mode.id,
+                        })
+                      }
                       style={[
                         styles.segmentBtn,
                         active && [

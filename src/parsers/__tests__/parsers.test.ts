@@ -7,7 +7,7 @@ import { parseMarkdownBook } from '../markdownParser';
 import { buildMinimalPdfBytes, parsePdfBook } from '../pdfParser';
 import { searchInChapters } from '../search';
 import { parseTxtBook } from '../txtParser';
-import { paginateChapterBlocks } from '../../utils/pagination';
+import { buildGlobalBookPages, paginateChapterBlocks } from '../../utils/pagination';
 
 describe('Encoding & Base64 utilities', () => {
   it('round-trips base64 bytes accurately', () => {
@@ -210,14 +210,68 @@ describe('Full-text search & pagination', () => {
     expect(results[1].chapterIndex).toBe(1);
   });
 
-  it('paginates chapter blocks cleanly for mobile viewport', () => {
+  it('paginates chapter blocks cleanly with lossless paragraph splitting for mobile viewport', () => {
     const blocks = Array.from({ length: 18 }, (_, i) => ({
       type: 'paragraph' as const,
       text: `第 ${i + 1} 段测试内容，用于验证移动端翻页模式的分页切分效果。`.repeat(3),
     }));
     const pages = paginateChapterBlocks(blocks, 390, 740, 18, 1.8, 14, 22);
     expect(pages.length).toBeGreaterThan(1);
-    const totalPlaced = pages.reduce((sum, p) => sum + p.length, 0);
-    expect(totalPlaced).toBe(blocks.length);
+
+    const reconstructed = new Map<number, string>();
+    for (const page of pages) {
+      for (const item of page) {
+        const chunk = item.textOverride ?? (item.block.type === 'paragraph' ? item.block.text : '');
+        reconstructed.set(item.blockIndex, (reconstructed.get(item.blockIndex) ?? '') + chunk);
+      }
+    }
+    expect(reconstructed.size).toBe(blocks.length);
+    blocks.forEach((b, idx) => {
+      expect(reconstructed.get(idx)).toBe(b.text);
+    });
+  });
+
+  it('builds continuous global pages across multiple chapters and splits extra-long paragraphs', () => {
+    const longPara = '窗外细雨绵绵，旧书店的铜制台灯映照着泛黄的书页。'.repeat(45);
+    const chapters = [
+      {
+        id: 'ch-0',
+        index: 0,
+        title: '第一章 雨夜',
+        blocks: [
+          { type: 'heading' as const, level: 1 as const, text: '第一章 雨夜' },
+          { type: 'paragraph' as const, text: longPara },
+        ],
+        plainText: longPara,
+        wordCount: longPara.length,
+      },
+      {
+        id: 'ch-1',
+        index: 1,
+        title: '第二章 星图',
+        blocks: [
+          { type: 'heading' as const, level: 1 as const, text: '第二章 星图' },
+          { type: 'paragraph' as const, text: '第二章正文简短段落。' },
+        ],
+        plainText: '第二章正文简短段落。',
+        wordCount: 10,
+      },
+    ];
+
+    const globalPages = buildGlobalBookPages(chapters, 390, 760, 18, 1.8, 14, 22, true);
+    expect(globalPages.length).toBeGreaterThanOrEqual(3);
+    expect(globalPages.map((p) => p.globalIndex)).toEqual(
+      globalPages.map((_, i) => i)
+    );
+    expect(globalPages[0].chapterIndex).toBe(0);
+    expect(globalPages[globalPages.length - 1].chapterIndex).toBe(1);
+
+    const ch0Text = globalPages
+      .filter((p) => p.chapterIndex === 0)
+      .flatMap((p) => p.items)
+      .filter((it) => it.blockIndex === 1)
+      .map((it) => it.textOverride ?? (it.block.type === 'paragraph' ? it.block.text : ''))
+      .join('');
+    expect(ch0Text).toBe(longPara);
   });
 });

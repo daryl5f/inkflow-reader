@@ -93,12 +93,19 @@ export async function initializeLibrary(): Promise<LibrarySnapshot> {
       readJson<ReadingStats>(KEYS.STATS, buildSampleReadingStats()),
     ]);
 
+  const mergedSettings: ReaderSettings = { ...DEFAULT_READER_SETTINGS, ...savedSettings };
+  if (!savedSettings.pageTurnStyle) {
+    mergedSettings.readingMode = 'paged';
+    mergedSettings.pageTurnStyle = 'slide';
+    await writeJson(KEYS.SETTINGS, mergedSettings);
+  }
+
   return {
     books,
     progressMap,
     bookmarks,
     annotations,
-    settings: { ...DEFAULT_READER_SETTINGS, ...savedSettings },
+    settings: mergedSettings,
     preferences: { ...DEFAULT_APP_PREFERENCES, ...savedPrefs },
     stats,
   };
