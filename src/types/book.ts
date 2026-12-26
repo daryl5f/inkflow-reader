@@ -161,10 +161,11 @@ export interface Annotation {
   updatedAt: number;
 }
 
-export type ReaderThemeId = 'paper' | 'sepia' | 'sage' | 'night';
+export type ReaderThemeId = 'paper' | 'sepia' | 'sage' | 'night' | 'oled';
 export type FontFamilyId = 'system' | 'serif' | 'sans' | 'mono';
 export type ReadingMode = 'scroll' | 'paged';
 export type PageTurnStyle = 'slide' | 'instant' | 'scroll';
+export type LayoutPresetId = 'compact' | 'book' | 'relaxed' | 'large' | 'custom';
 
 export interface ReaderSettings {
   theme: ReaderThemeId;
@@ -175,6 +176,7 @@ export interface ReaderSettings {
   fontFamily: FontFamilyId;
   readingMode: ReadingMode;
   pageTurnStyle?: PageTurnStyle;
+  layoutPreset?: LayoutPresetId;
   brightness: number; // 0.45..1.0 screen dimmer multiplier
   fontWeight: 'regular' | 'medium';
   firstLineIndent: boolean;

@@ -274,4 +274,28 @@ describe('Full-text search & pagination', () => {
       .join('');
     expect(ch0Text).toBe(longPara);
   });
+
+  it('fills mobile pages densely (~90%+) and avoids starting split pages with orphan closing punctuation', () => {
+    const samplePara =
+      '深秋的傍晚来得格外早，巷口那盏暖黄色的路灯刚亮起来，旧书店的木门便发出一声悠长的吱呀轻响。细雨顺着青灰色的屋檐滴落，在石板路上敲出细碎而有节奏的声响。';
+    const blocks = Array.from({ length: 12 }, () => ({
+      type: 'paragraph' as const,
+      text: samplePara,
+    }));
+    const pages = paginateChapterBlocks(blocks, 390, 770, 18, 1.65, 10, 16, true, true);
+    // Page 1 of short indented paragraphs should pack 22+ full lines (~370+ Chinese chars)
+    const firstPageChars = pages[0]
+      .map((it) => it.textOverride ?? (it.block.type === 'paragraph' ? it.block.text : ''))
+      .join('').length;
+    expect(firstPageChars).toBeGreaterThanOrEqual(360);
+
+    // Continuation slices should not begin with orphan Chinese closing punctuation
+    const forbiddenStart = new Set(['，', '。', '！', '？', '；', '：', '、', '”', '’', '）', '》']);
+    for (let p = 1; p < pages.length; p += 1) {
+      const firstItem = pages[p][0];
+      if (firstItem?.isContinuation && firstItem.textOverride) {
+        expect(forbiddenStart.has(firstItem.textOverride[0])).toBe(false);
+      }
+    }
+  });
 });

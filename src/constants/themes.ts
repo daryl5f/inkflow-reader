@@ -305,21 +305,120 @@ export const READER_THEMES: Record<ReaderThemeId, ReaderThemePalette> = {
       rose: { bg: 'rgba(255, 55, 95, 0.22)', border: '#FF6B8A', dot: '#FF5C7C', label: '绯樱粉', labelEn: 'Rose' },
     },
   },
+  oled: {
+    id: 'oled',
+    label: '深夜纯黑',
+    labelEn: 'OLED',
+    isDark: true,
+    background: '#000000',
+    surface: '#111115',
+    surfaceMuted: '#1A1A20',
+    elevatedSurface: '#18181E',
+    text: '#C8C8D0',
+    textSecondary: '#888894',
+    accent: '#58A8FF',
+    accentFill: '#0A6EE8',
+    accentSoft: 'rgba(88, 168, 255, 0.20)',
+    destructiveFill: '#D12C24',
+    destructiveText: '#FF6961',
+    border: 'rgba(84, 84, 88, 0.45)',
+    grabber: 'rgba(235, 235, 245, 0.28)',
+    segmentTrack: 'rgba(118, 118, 128, 0.22)',
+    segmentSelected: '#32323A',
+    codeBg: '#121216',
+    ttsActiveBg: 'rgba(88, 168, 255, 0.18)',
+    highlights: {
+      amber: { bg: 'rgba(255, 214, 0, 0.18)', border: '#E6C200', dot: '#E6C200', label: '琥珀黄', labelEn: 'Amber' },
+      sage: { bg: 'rgba(48, 209, 88, 0.18)', border: '#30D158', dot: '#30D158', label: '青竹绿', labelEn: 'Sage' },
+      sky: { bg: 'rgba(10, 132, 255, 0.22)', border: '#58A8FF', dot: '#58A8FF', label: '晴空蓝', labelEn: 'Sky' },
+      rose: { bg: 'rgba(255, 55, 95, 0.20)', border: '#FF6B8A', dot: '#FF5C7C', label: '绯樱粉', labelEn: 'Rose' },
+    },
+  },
 };
+
+export interface LayoutPresetConfig {
+  id: 'compact' | 'book' | 'relaxed' | 'large';
+  label: string;
+  labelEn: string;
+  desc: string;
+  descEn: string;
+  fontSize: number;
+  lineHeight: number;
+  paragraphSpacing: number;
+  horizontalPadding: number;
+  firstLineIndent: boolean;
+  textAlign: 'left' | 'justify';
+}
+
+export const LAYOUT_PRESETS: LayoutPresetConfig[] = [
+  {
+    id: 'compact',
+    label: '紧凑满屏',
+    labelEn: 'Compact',
+    desc: '一屏更多字',
+    descEn: 'Max density',
+    fontSize: 17,
+    lineHeight: 1.5,
+    paragraphSpacing: 6,
+    horizontalPadding: 14,
+    firstLineIndent: true,
+    textAlign: 'justify',
+  },
+  {
+    id: 'book',
+    label: '经典纸书',
+    labelEn: 'Paperback',
+    desc: '黄金阅读比',
+    descEn: 'Balanced',
+    fontSize: 18,
+    lineHeight: 1.65,
+    paragraphSpacing: 10,
+    horizontalPadding: 16,
+    firstLineIndent: true,
+    textAlign: 'justify',
+  },
+  {
+    id: 'relaxed',
+    label: '舒朗留白',
+    labelEn: 'Airy',
+    desc: '宽松不费眼',
+    descEn: 'Relaxed',
+    fontSize: 19,
+    lineHeight: 1.85,
+    paragraphSpacing: 14,
+    horizontalPadding: 20,
+    firstLineIndent: false,
+    textAlign: 'justify',
+  },
+  {
+    id: 'large',
+    label: '大字护眼',
+    labelEn: 'Large',
+    desc: '清晰大字号',
+    descEn: 'Easy read',
+    fontSize: 22,
+    lineHeight: 1.72,
+    paragraphSpacing: 12,
+    horizontalPadding: 16,
+    firstLineIndent: true,
+    textAlign: 'justify',
+  },
+];
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   theme: 'paper',
   fontSize: 18,
-  lineHeight: 1.8,
-  paragraphSpacing: 14,
-  horizontalPadding: 20,
+  lineHeight: 1.65,
+  paragraphSpacing: 10,
+  horizontalPadding: 16,
   fontFamily: 'serif',
   readingMode: 'paged',
   pageTurnStyle: 'slide',
+  layoutPreset: 'book',
   brightness: 1.0,
   fontWeight: 'regular',
-  firstLineIndent: false,
-  textAlign: 'left',
+  firstLineIndent: true,
+  textAlign: 'justify',
   tapToTurnPage: true,
   ttsRate: 1.0,
   ttsPitch: 1.0,

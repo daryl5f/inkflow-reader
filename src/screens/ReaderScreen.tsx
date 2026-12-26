@@ -95,8 +95,12 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   onUpdateSettings,
 }) => {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
-  const theme = READER_THEMES[settings.theme];
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const [containerSize, setContainerSize] = useState({ width: winWidth, height: winHeight });
+  const width = containerSize.width > 0 ? containerSize.width : winWidth;
+  const height = containerSize.height > 0 ? containerSize.height : winHeight;
+
+  const theme = READER_THEMES[settings.theme] ?? READER_THEMES.paper;
   const t = TRANSLATIONS[language];
   const fontFamily = resolveFontFamily(settings.fontFamily);
   const bodyWeight = (settings.fontWeight ?? 'regular') === 'medium' ? '500' : '400';
@@ -119,7 +123,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const [autoScrolling, setAutoScrolling] = useState(false);
   const [clockText, setClockText] = useState(formatClockTime);
   const lastLightThemeRef = useRef<ReaderThemeId>(
-    settings.theme === 'night' ? 'paper' : settings.theme
+    theme.isDark ? 'paper' : settings.theme
   );
 
   const [drawerVisible, setDrawerVisible] = useState(false);
@@ -156,10 +160,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const recordSessionRef = useRef(onRecordReadingSession);
 
   useEffect(() => {
-    if (settings.theme !== 'night') {
+    if (!theme.isDark) {
       lastLightThemeRef.current = settings.theme;
     }
-  }, [settings.theme]);
+  }, [settings.theme, theme.isDark]);
 
   useEffect(() => {
     recordSessionRef.current = onRecordReadingSession;
@@ -258,31 +262,55 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     return () => clearInterval(timer);
   }, [autoScrolling, pageTurnStyle]);
 
-  // Full-book continuous pages (zero vertical scrolling inside paged mode!)
+  const bookBookmarks = useMemo(
+    () => bookmarks.filter((bm) => bm.bookId === book.id),
+    [bookmarks, book.id]
+  );
+
+  const bookAnnotations = useMemo(
+    () => annotations.filter((a) => a.bookId === book.id),
+    [annotations, book.id]
+  );
+
+  const annotationsByKey = useMemo(() => {
+    const map = new Map<string, Annotation>();
+    for (const ann of bookAnnotations) {
+      map.set(`${ann.chapterIndex}:${ann.blockIndex}`, ann);
+    }
+    return map;
+  }, [bookAnnotations]);
+
+  // Full-book continuous pages matched pixel-for-pixel to rendered pageBody area (93%-97% screen fill)
   const pageContentWidth = Math.min(width, 720);
+  const pageTopInset = Math.max(insets.top, 8);
+  const pageBottomInset = Math.max(insets.bottom, 6);
+  // Exact vertical chrome inside each slide: quietHeader(22) + quietFooter(22) + bodyPadTop(6) + bodyPadBottom(2) = 52
+  const exactPageBodyHeight = Math.max(220, height - pageTopInset - pageBottomInset - 52);
+
   const globalPages = useMemo(
     () =>
       buildGlobalBookPages(
         chapters,
         pageContentWidth,
-        height - insets.top - insets.bottom,
+        exactPageBodyHeight,
         settings.fontSize,
         settings.lineHeight,
         settings.paragraphSpacing,
         settings.horizontalPadding,
-        Boolean(settings.firstLineIndent)
+        Boolean(settings.firstLineIndent),
+        true,
+        annotationsByKey
       ),
     [
       chapters,
       pageContentWidth,
-      height,
-      insets.top,
-      insets.bottom,
+      exactPageBodyHeight,
       settings.fontSize,
       settings.lineHeight,
       settings.paragraphSpacing,
       settings.horizontalPadding,
       settings.firstLineIndent,
+      annotationsByKey,
     ]
   );
 
@@ -327,24 +355,6 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       }
     }
   }, [width, pageTurnStyle, currentGlobalIndex]);
-
-  const bookBookmarks = useMemo(
-    () => bookmarks.filter((bm) => bm.bookId === book.id),
-    [bookmarks, book.id]
-  );
-
-  const bookAnnotations = useMemo(
-    () => annotations.filter((a) => a.bookId === book.id),
-    [annotations, book.id]
-  );
-
-  const annotationsByKey = useMemo(() => {
-    const map = new Map<string, Annotation>();
-    for (const ann of bookAnnotations) {
-      map.set(`${ann.chapterIndex}:${ann.blockIndex}`, ann);
-    }
-    return map;
-  }, [bookAnnotations]);
 
   const isCurrentChapterBookmarked = useMemo(
     () => bookBookmarks.some((bm) => bm.chapterIndex === chapterIndex),
@@ -566,7 +576,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   };
 
   const handleQuickToggleNight = () => {
-    if (settings.theme === 'night') {
+    if (theme.isDark) {
       onUpdateSettings({ theme: lastLightThemeRef.current || 'paper' });
     } else {
       lastLightThemeRef.current = settings.theme;
@@ -682,7 +692,12 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     });
   };
 
-  const renderContentItem = (item: PaginatedItem, chIdx: number, keyPrefix: string) => {
+  const renderContentItem = (
+    item: PaginatedItem,
+    chIdx: number,
+    keyPrefix: string,
+    isLastOnPage = false
+  ) => {
     const { block, blockIndex, textOverride, isContinuation } = item;
 
     if (block.type === 'divider') {
@@ -698,7 +713,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       return (
         <View
           key={`${keyPrefix}-${blockIndex}`}
-          style={[styles.imageBlockWrap, { marginBottom: settings.paragraphSpacing }]}
+          style={[
+            styles.imageBlockWrap,
+            { marginBottom: isLastOnPage ? 0 : settings.paragraphSpacing },
+          ]}
         >
           <Image
             source={{ uri: block.uri }}
@@ -739,23 +757,34 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
     const renderInner = () => {
       if (block.type === 'heading') {
-        const scale = block.level === 1 ? 1.42 : block.level === 2 ? 1.24 : 1.1;
+        const scale = block.level === 1 ? 1.38 : block.level === 2 ? 1.22 : 1.08;
+        const headingSize = Math.round(settings.fontSize * scale);
+        const isChapterOpening = blockIndex === 0 && block.level <= 2;
         return (
-          <Text
-            accessibilityRole="header"
-            style={[
-              styles.headingText,
-              {
-                color: theme.text,
-                fontSize: Math.round(settings.fontSize * scale),
-                lineHeight: Math.round(settings.fontSize * scale * 1.38),
-                fontFamily,
-                marginTop: blockIndex === 0 ? 12 : 4,
-              },
-            ]}
-          >
-            {displayText}
-          </Text>
+          <View style={{ marginTop: blockIndex === 0 ? 10 : 8 }}>
+            <Text
+              accessibilityRole="header"
+              style={[
+                styles.headingText,
+                {
+                  color: theme.text,
+                  fontSize: headingSize,
+                  lineHeight: Math.round(headingSize * 1.35),
+                  fontFamily,
+                },
+              ]}
+            >
+              {displayText}
+            </Text>
+            {isChapterOpening ? (
+              <View
+                style={[
+                  styles.chapterHeadingRule,
+                  { backgroundColor: theme.accent, opacity: 0.45 },
+                ]}
+              />
+            ) : null}
+          </View>
         );
       }
 
@@ -899,7 +928,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         style={[
           styles.blockWrapper,
           {
-            marginBottom: settings.paragraphSpacing,
+            marginBottom: isLastOnPage ? 0 : settings.paragraphSpacing,
             backgroundColor: highlightBg,
             borderLeftColor: leftBorderColor,
             borderLeftWidth: annotation || isTtsSpeaking ? 3 : 0,
@@ -934,6 +963,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         100,
         Math.max(1, Math.round(((page.globalIndex + 1) / Math.max(1, globalPages.length)) * 100))
       );
+      const isChapterLastPage =
+        page.pageInChapter === page.totalPagesInChapter - 1 &&
+        page.chapterIndex < chapters.length - 1;
 
       return (
         <Pressable
@@ -943,12 +975,12 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             {
               width,
               height,
-              paddingTop: Math.max(insets.top, 10),
-              paddingBottom: Math.max(insets.bottom, 10),
+              paddingTop: pageTopInset,
+              paddingBottom: pageBottomInset,
             },
           ]}
         >
-          {/* Quiet Top Header (fixed position — never shifts when HUD opens!) */}
+          {/* Quiet Top Header (fixed 22px height — never shifts when HUD opens!) */}
           <View
             style={[
               styles.quietHeader,
@@ -963,44 +995,72 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             </Text>
           </View>
 
-          {/* Crisp Fixed Page Text Area */}
+          {/* Crisp Full-Fill Page Text Area (93%-97% vertical fill) */}
           <View
             style={[
               styles.pageBody,
               { paddingHorizontal: settings.horizontalPadding, maxWidth: 720 },
             ]}
           >
-            {page.items.map((it) =>
-              renderContentItem(it, page.chapterIndex, `p${page.globalIndex}`)
+            {page.items.map((it, idx) =>
+              renderContentItem(
+                it,
+                page.chapterIndex,
+                `p${page.globalIndex}`,
+                idx === page.items.length - 1
+              )
             )}
+            {isChapterLastPage && page.remainingHeight >= 64 ? (
+              <View style={styles.chapterEndOrnament}>
+                <View style={[styles.ornamentLine, { backgroundColor: theme.border }]} />
+                <Text style={[styles.ornamentText, { color: theme.textSecondary }]}>
+                  {language === 'en' ? 'End of Chapter' : '本章完 · 滑动继续'}
+                </Text>
+                <View style={[styles.ornamentLine, { backgroundColor: theme.border }]} />
+              </View>
+            ) : null}
           </View>
 
-          {/* Quiet Bottom Status Footer (ZenReader style: clock + page/percent) */}
+          {/* Quiet Bottom Status Footer + Subtle 2px Progress Hairline */}
           <View
             style={[
-              styles.quietFooter,
+              styles.quietFooterWrap,
               { paddingHorizontal: settings.horizontalPadding, maxWidth: 720 },
             ]}
           >
-            <Text style={[styles.quietText, { color: theme.textSecondary }]}>{clockText}</Text>
-            <Text style={[styles.quietPageCount, { color: theme.textSecondary }]}>
-              {page.globalIndex + 1} / {globalPages.length} · {pagePct}%
-            </Text>
+            <View style={styles.quietFooter}>
+              <Text style={[styles.quietText, { color: theme.textSecondary }]}>{clockText}</Text>
+              <Text style={[styles.quietPageCount, { color: theme.textSecondary }]}>
+                {page.globalIndex + 1} / {globalPages.length} · {pagePct}%
+              </Text>
+            </View>
+            <View style={[styles.microProgressTrack, { backgroundColor: theme.border }]}>
+              <View
+                style={[
+                  styles.microProgressFill,
+                  { backgroundColor: theme.accent, width: `${pagePct}%` },
+                ]}
+              />
+            </View>
           </View>
         </Pressable>
       );
     },
     [
       globalPages.length,
+      chapters.length,
       handleReadingSurfaceTap,
       width,
       height,
-      insets.top,
-      insets.bottom,
+      pageTopInset,
+      pageBottomInset,
       settings.horizontalPadding,
       theme.textSecondary,
+      theme.border,
+      theme.accent,
       book.title,
       clockText,
+      language,
       renderContentItem,
     ]
   );
@@ -1017,7 +1077,19 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   });
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background }]}>
+    <View
+      style={[styles.root, { backgroundColor: theme.background }]}
+      onLayout={(e) => {
+        const { width: lw, height: lh } = e.nativeEvent.layout;
+        if (
+          lw > 0 &&
+          lh > 0 &&
+          (Math.abs(lw - containerSize.width) > 1 || Math.abs(lh - containerSize.height) > 1)
+        ) {
+          setContainerSize({ width: lw, height: lh });
+        }
+      }}
+    >
       {/* Fixed Full-Screen Reading Surface (NEVER jumps when HUD toggles!) */}
       {book.format === 'pdf' && pdfViewMode === 'original' && content.pdfBase64 ? (
         <View style={[styles.pdfFullWrap, { paddingTop: Math.max(insets.top, 8) }]}>
@@ -1604,43 +1676,84 @@ const styles = StyleSheet.create({
   },
   quietHeader: {
     width: '100%',
-    height: 28,
+    height: 22,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,
   },
+  quietFooterWrap: {
+    width: '100%',
+    height: 22,
+    justifyContent: 'space-between',
+  },
   quietFooter: {
     width: '100%',
-    height: 28,
+    height: 19,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,
+  },
+  microProgressTrack: {
+    width: '100%',
+    height: 2,
+    borderRadius: 1,
+    overflow: 'hidden',
+    opacity: 0.42,
+  },
+  microProgressFill: {
+    height: '100%',
+    borderRadius: 1,
   },
   quietText: {
     fontSize: 11,
     fontWeight: '500',
-    opacity: 0.58,
+    opacity: 0.56,
     flexShrink: 1,
   },
   quietBookName: {
     fontSize: 11,
     fontWeight: '500',
-    opacity: 0.48,
+    opacity: 0.46,
     maxWidth: '40%',
   },
   quietPageCount: {
     fontSize: 11,
     fontWeight: '500',
-    opacity: 0.58,
+    opacity: 0.56,
     fontVariant: ['tabular-nums'],
   },
   pageBody: {
     flex: 1,
     width: '100%',
-    paddingTop: 8,
+    paddingTop: 6,
+    paddingBottom: 2,
     overflow: 'hidden',
+  },
+  chapterHeadingRule: {
+    width: 34,
+    height: 2.5,
+    borderRadius: 1.5,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  chapterEndOrnament: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 22,
+    opacity: 0.6,
+  },
+  ornamentLine: {
+    height: StyleSheet.hairlineWidth,
+    width: 36,
+  },
+  ornamentText: {
+    fontSize: 11,
+    fontWeight: '500',
+    letterSpacing: 0.8,
   },
   scrollShell: {
     flex: 1,

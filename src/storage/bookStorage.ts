@@ -94,14 +94,45 @@ export async function initializeLibrary(): Promise<LibrarySnapshot> {
     ]);
 
   const mergedSettings: ReaderSettings = { ...DEFAULT_READER_SETTINGS, ...savedSettings };
-  if (!savedSettings.pageTurnStyle) {
+  if (!savedSettings.layoutPreset) {
     mergedSettings.readingMode = 'paged';
     mergedSettings.pageTurnStyle = 'slide';
+    mergedSettings.layoutPreset = 'book';
+    mergedSettings.fontSize = DEFAULT_READER_SETTINGS.fontSize;
+    mergedSettings.lineHeight = DEFAULT_READER_SETTINGS.lineHeight;
+    mergedSettings.paragraphSpacing = DEFAULT_READER_SETTINGS.paragraphSpacing;
+    mergedSettings.horizontalPadding = DEFAULT_READER_SETTINGS.horizontalPadding;
+    mergedSettings.firstLineIndent = DEFAULT_READER_SETTINGS.firstLineIndent;
+    mergedSettings.textAlign = DEFAULT_READER_SETTINGS.textAlign;
     await writeJson(KEYS.SETTINGS, mergedSettings);
   }
 
+  // Seamless one-time sample book content enrichment for existing installs with short v1 seed
+  let upgradedBooks = books;
+  const oldSample = books.find((b) => b.id === 'sample-txt-1' && b.totalWords < 1000);
+  if (oldSample) {
+    const freshSeed = buildSampleSeedData();
+    const freshBook = freshSeed.books.find((b) => b.id === 'sample-txt-1');
+    const freshContent = freshSeed.contents['sample-txt-1'];
+    if (freshBook && freshContent) {
+      upgradedBooks = books.map((b) =>
+        b.id === 'sample-txt-1'
+          ? {
+              ...b,
+              totalWords: freshBook.totalWords,
+              totalChapters: freshBook.totalChapters,
+            }
+          : b
+      );
+      await Promise.all([
+        writeJson(KEYS.BOOKS, upgradedBooks),
+        writeJson(`${KEYS.CONTENT_PREFIX}sample-txt-1`, freshContent),
+      ]);
+    }
+  }
+
   return {
-    books,
+    books: upgradedBooks,
     progressMap,
     bookmarks,
     annotations,
