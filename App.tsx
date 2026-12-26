@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,51 +10,77 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { BottomTabBar } from './src/components/BottomTabBar';
 import {
-  APP_CHROME_THEMES,
+  DEFAULT_APP_PREFERENCES,
   DEFAULT_READER_SETTINGS,
+  getAppChrome,
   READER_THEMES,
 } from './src/constants/themes';
+import { TRANSLATIONS } from './src/i18n/translations';
 import { BookshelfScreen } from './src/screens/BookshelfScreen';
 import { ReaderScreen } from './src/screens/ReaderScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import { StatsScreen } from './src/screens/StatsScreen';
 import { pickAndImportBook } from './src/services/fileImporter';
 import {
   deleteBookFromStorage,
   initializeLibrary,
   loadBookContent,
   saveAnnotations,
+  saveAppPreferences,
   saveBookmarks,
   saveImportedBook,
   saveReaderSettings,
   saveReadingProgress,
+  saveReadingStats,
   updateBookLastRead,
 } from './src/storage/bookStorage';
 import {
   Annotation,
+  AppPreferences,
   Book,
   BookContent,
   Bookmark,
   HighlightColor,
+  MainTabId,
   ReaderSettings,
   ReadingProgress,
+  ReadingSession,
+  ReadingStats,
 } from './src/types/book';
+import { buildSampleReadingStats, toDateKey } from './src/utils/stats';
 
 export default function App() {
-  const colorScheme = useColorScheme();
-  const chrome = colorScheme === 'dark' ? APP_CHROME_THEMES.dark : APP_CHROME_THEMES.light;
+  const systemScheme = useColorScheme();
 
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<MainTabId>('bookshelf');
 
   const [books, setBooks] = useState<Book[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, ReadingProgress>>({});
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_READER_SETTINGS);
+  const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_APP_PREFERENCES);
+  const [stats, setStats] = useState<ReadingStats>(() => buildSampleReadingStats());
 
   const [activeBook, setActiveBook] = useState<Book | null>(null);
   const [activeContent, setActiveContent] = useState<BookContent | null>(null);
+
+  const isDark =
+    preferences.appearance === 'system'
+      ? systemScheme === 'dark'
+      : preferences.appearance === 'dark';
+
+  const chrome = useMemo(
+    () => getAppChrome(isDark, preferences.accentColor),
+    [isDark, preferences.accentColor]
+  );
+
+  const t = TRANSLATIONS[preferences.language];
 
   useEffect(() => {
     let mounted = true;
@@ -66,6 +92,8 @@ export default function App() {
         setBookmarks(snapshot.bookmarks);
         setAnnotations(snapshot.annotations);
         setSettings(snapshot.settings);
+        setPreferences(snapshot.preferences);
+        setStats(snapshot.stats);
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -88,6 +116,16 @@ export default function App() {
     setBooks(updatedBooks);
   }, []);
 
+  const handleOpenBookById = useCallback(
+    (bookId: string) => {
+      const target = books.find((b) => b.id === bookId);
+      if (target) {
+        handleOpenBook(target);
+      }
+    },
+    [books, handleOpenBook]
+  );
+
   const handleImportBook = useCallback(async () => {
     setImporting(true);
     try {
@@ -99,32 +137,39 @@ export default function App() {
 
       const encHint = result.detectedEncoding ? ` · ${result.detectedEncoding.toUpperCase()}` : '';
       setStatusMessage(
-        `已导入《${result.book.title}》（${result.book.format.toUpperCase()}${encHint} · 共 ${result.book.totalChapters} 章节）`
+        t.bookshelf.importedToast(
+          result.book.title,
+          `${result.book.format.toUpperCase()}${encHint}`,
+          result.book.totalChapters
+        )
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : '导入失败，请确认文件格式有效。';
       if (Platform.OS === 'web') {
         setStatusMessage(msg);
       } else {
-        Alert.alert('导入失败', msg);
+        Alert.alert('Import Error', msg);
       }
     } finally {
       setImporting(false);
     }
-  }, []);
+  }, [t]);
 
-  const handleDeleteBook = useCallback(async (bookId: string) => {
-    await deleteBookFromStorage(bookId);
-    setBooks((prev) => prev.filter((b) => b.id !== bookId));
-    setBookmarks((prev) => prev.filter((bm) => bm.bookId !== bookId));
-    setAnnotations((prev) => prev.filter((a) => a.bookId !== bookId));
-    setProgressMap((prev) => {
-      const next = { ...prev };
-      delete next[bookId];
-      return next;
-    });
-    setStatusMessage('已从书架移除该图书');
-  }, []);
+  const handleDeleteBook = useCallback(
+    async (bookId: string) => {
+      await deleteBookFromStorage(bookId);
+      setBooks((prev) => prev.filter((b) => b.id !== bookId));
+      setBookmarks((prev) => prev.filter((bm) => bm.bookId !== bookId));
+      setAnnotations((prev) => prev.filter((a) => a.bookId !== bookId));
+      setProgressMap((prev) => {
+        const next = { ...prev };
+        delete next[bookId];
+        return next;
+      });
+      setStatusMessage(t.bookshelf.removedToast);
+    },
+    [t]
+  );
 
   const handleUpdateProgress = useCallback((progress: ReadingProgress) => {
     setProgressMap((prev) => {
@@ -140,6 +185,58 @@ export default function App() {
       const next = { ...prev, [progress.bookId]: progress };
       saveReadingProgress(next);
       return next;
+    });
+  }, []);
+
+  const handleRecordReadingSession = useCallback(
+    (book: Book, durationSeconds: number, chapterTitle: string) => {
+      if (durationSeconds < 10) return;
+      const now = Date.now();
+      const dateKey = toDateKey();
+      setStats((prev) => {
+        const nextDaily = {
+          ...prev.dailySeconds,
+          [dateKey]: (prev.dailySeconds[dateKey] ?? 0) + durationSeconds,
+        };
+        const checkInSet = new Set(prev.checkInDates);
+        checkInSet.add(dateKey);
+
+        const newSession: ReadingSession = {
+          id: `sess-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          bookId: book.id,
+          bookTitle: book.title,
+          bookAuthor: book.author,
+          bookFormat: book.format,
+          coverColor: book.coverColor,
+          coverAccent: book.coverAccent,
+          chapterTitle,
+          durationSeconds,
+          endedAt: now,
+          dateKey,
+        };
+
+        const nextStats: ReadingStats = {
+          dailySeconds: nextDaily,
+          checkInDates: Array.from(checkInSet),
+          sessions: [newSession, ...prev.sessions].slice(0, 60),
+        };
+        saveReadingStats(nextStats);
+        return nextStats;
+      });
+    },
+    []
+  );
+
+  const handleCheckInToday = useCallback(() => {
+    const todayKey = toDateKey();
+    setStats((prev) => {
+      if (prev.checkInDates.includes(todayKey)) return prev;
+      const nextStats: ReadingStats = {
+        ...prev,
+        checkInDates: [...prev.checkInDates, todayKey],
+      };
+      saveReadingStats(nextStats);
+      return nextStats;
     });
   }, []);
 
@@ -235,6 +332,14 @@ export default function App() {
     });
   }, []);
 
+  const handleUpdatePreferences = useCallback((patch: Partial<AppPreferences>) => {
+    setPreferences((prev) => {
+      const next = { ...prev, ...patch };
+      saveAppPreferences(next);
+      return next;
+    });
+  }, []);
+
   const isReaderActive = Boolean(activeBook && activeContent);
   const statusBarStyle = isReaderActive
     ? READER_THEMES[settings.theme].isDark
@@ -249,7 +354,9 @@ export default function App() {
       <SafeAreaProvider>
         <View style={[styles.loader, { backgroundColor: chrome.groupedBg }]}>
           <ActivityIndicator size="large" color={chrome.accentFill} />
-          <Text style={[styles.loaderText, { color: chrome.secondaryLabel }]}>正在加载书架…</Text>
+          <Text style={[styles.loaderText, { color: chrome.secondaryLabel }]}>
+            {t.bookshelf.loadingShelf}
+          </Text>
         </View>
       </SafeAreaProvider>
     );
@@ -266,11 +373,15 @@ export default function App() {
           bookmarks={bookmarks}
           annotations={annotations}
           settings={settings}
+          language={preferences.language}
           onBack={() => {
             setActiveBook(null);
             setActiveContent(null);
           }}
           onUpdateProgress={handleUpdateProgress}
+          onRecordReadingSession={(durationSeconds, chapterTitle) =>
+            handleRecordReadingSession(activeBook, durationSeconds, chapterTitle)
+          }
           onToggleBookmark={handleToggleBookmark}
           onDeleteBookmark={handleDeleteBookmark}
           onSaveAnnotation={handleSaveAnnotation}
@@ -278,18 +389,54 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
         />
       ) : (
-        <BookshelfScreen
-          books={books}
-          progressMap={progressMap}
-          bookmarks={bookmarks}
-          annotations={annotations}
-          importing={importing}
-          statusMessage={statusMessage}
-          onDismissStatus={() => setStatusMessage(null)}
-          onImportBook={handleImportBook}
-          onOpenBook={handleOpenBook}
-          onDeleteBook={handleDeleteBook}
-        />
+        <View style={[styles.mainShell, { backgroundColor: chrome.groupedBg }]}>
+          <View style={styles.tabContent}>
+            {activeTab === 'bookshelf' ? (
+              <BookshelfScreen
+                books={books}
+                progressMap={progressMap}
+                bookmarks={bookmarks}
+                annotations={annotations}
+                stats={stats}
+                dailyGoalMinutes={preferences.dailyGoalMinutes}
+                chrome={chrome}
+                language={preferences.language}
+                importing={importing}
+                statusMessage={statusMessage}
+                onDismissStatus={() => setStatusMessage(null)}
+                onImportBook={handleImportBook}
+                onOpenBook={handleOpenBook}
+                onDeleteBook={handleDeleteBook}
+                onJumpToStats={() => setActiveTab('stats')}
+              />
+            ) : activeTab === 'stats' ? (
+              <StatsScreen
+                books={books}
+                annotations={annotations}
+                stats={stats}
+                dailyGoalMinutes={preferences.dailyGoalMinutes}
+                chrome={chrome}
+                language={preferences.language}
+                onCheckInToday={handleCheckInToday}
+                onOpenBookById={handleOpenBookById}
+                onJumpToSettings={() => setActiveTab('settings')}
+              />
+            ) : (
+              <SettingsScreen
+                preferences={preferences}
+                chrome={chrome}
+                onUpdatePreferences={handleUpdatePreferences}
+              />
+            )}
+          </View>
+
+          <BottomTabBar
+            activeTab={activeTab}
+            chrome={chrome}
+            language={preferences.language}
+            onSelectTab={setActiveTab}
+          />
+        </View>
       )}
     </SafeAreaProvider>
   );
@@ -305,5 +452,11 @@ const styles = StyleSheet.create({
   loaderText: {
     fontSize: 15,
     fontWeight: '500',
+  },
+  mainShell: {
+    flex: 1,
+  },
+  tabContent: {
+    flex: 1,
   },
 });

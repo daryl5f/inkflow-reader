@@ -8,66 +8,83 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookCover } from '../components/BookCover';
-import { APP_CHROME_THEMES, FORMAT_META } from '../constants/themes';
+import { AppChromePalette, FORMAT_META, resolveFontFamily } from '../constants/themes';
+import { getTimeGreeting, TRANSLATIONS } from '../i18n/translations';
 import {
   Annotation,
+  AppLanguage,
   Book,
   BookFormat,
   Bookmark,
   ReadingProgress,
+  ReadingStats,
 } from '../types/book';
 import { formatFileSize, formatRelativeTime, formatWordCount } from '../utils/formatters';
+import { computeCheckInStreak, toDateKey } from '../utils/stats';
 
 interface BookshelfScreenProps {
   books: Book[];
   progressMap: Record<string, ReadingProgress>;
   bookmarks: Bookmark[];
   annotations: Annotation[];
+  stats: ReadingStats;
+  dailyGoalMinutes: number;
+  chrome: AppChromePalette;
+  language: AppLanguage;
   importing: boolean;
   statusMessage: string | null;
   onDismissStatus: () => void;
   onImportBook: () => void;
   onOpenBook: (book: Book) => void;
   onDeleteBook: (bookId: string) => void;
+  onJumpToStats: () => void;
 }
-
-const FILTER_OPTIONS: { id: 'all' | BookFormat; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'txt', label: 'TXT' },
-  { id: 'epub', label: 'EPUB' },
-  { id: 'pdf', label: 'PDF' },
-  { id: 'md', label: 'Markdown' },
-];
 
 export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
   books,
   progressMap,
   bookmarks,
   annotations,
+  stats,
+  dailyGoalMinutes,
+  chrome,
+  language,
   importing,
   statusMessage,
   onDismissStatus,
   onImportBook,
   onOpenBook,
   onDeleteBook,
+  onJumpToStats,
 }) => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const colorScheme = useColorScheme();
-  const chrome = colorScheme === 'dark' ? APP_CHROME_THEMES.dark : APP_CHROME_THEMES.light;
+  const t = TRANSLATIONS[language];
+  const serifFont = resolveFontFamily('serif');
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [formatFilter, setFormatFilter] = useState<'all' | BookFormat>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const filterOptions: { id: 'all' | BookFormat; label: string }[] = [
+    { id: 'all', label: t.bookshelf.allFormats },
+    { id: 'txt', label: 'TXT' },
+    { id: 'epub', label: 'EPUB' },
+    { id: 'pdf', label: 'PDF' },
+    { id: 'md', label: 'Markdown' },
+  ];
+
+  const todayMinutes = Math.round((stats.dailySeconds[toDateKey()] ?? 0) / 60);
+  const streakDays = computeCheckInStreak(stats.checkInDates);
+  const goalPct = Math.min(100, Math.round((todayMinutes / Math.max(1, dailyGoalMinutes)) * 100));
 
   const sortedBooks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -89,11 +106,13 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
     return [...books].sort((a, b) => b.lastReadAt - a.lastReadAt)[0];
   }, [books]);
 
-  const gridColumns = width >= 680 ? 4 : width >= 430 ? 3 : 2;
+  // Generous 2-column boutique grid on phones; adapts gracefully on tablets/desktop
+  const gridColumns = width >= 700 ? 4 : width >= 520 ? 3 : 2;
   const horizontalGap = 16;
   const contentWidth = Math.min(width, 760) - 40;
-  const coverWidth = Math.floor((contentWidth - horizontalGap * (gridColumns - 1)) / gridColumns);
-  const coverHeight = Math.round(coverWidth * 1.4);
+  const cardWidth = Math.floor((contentWidth - horizontalGap * (gridColumns - 1)) / gridColumns);
+  const coverWidth = cardWidth - 20;
+  const coverHeight = Math.round(coverWidth * 1.38);
 
   const getBookStats = (bookId: string) => ({
     progress: progressMap[bookId],
@@ -104,21 +123,23 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
   return (
     <View style={[styles.root, { backgroundColor: chrome.groupedBg, paddingTop: insets.top }]}>
       <View style={styles.maxWidthWrap}>
-        {/* iOS Large Title Navigation Header */}
+        {/* Editorial Greeting & Large Title Bar */}
         <View style={styles.header}>
           <View style={styles.titleColumn}>
-            <Text accessibilityRole="header" style={[styles.largeTitle, { color: chrome.label }]}>
-              书架
+            <Text style={[styles.greetingText, { color: chrome.accentText }]}>
+              {getTimeGreeting(language)}
             </Text>
-            <Text style={[styles.subtitle, { color: chrome.secondaryLabel }]}>
-              {books.length} 本本地藏书 · TXT / EPUB / PDF / MD
+            <Text accessibilityRole="header" style={[styles.largeTitle, { color: chrome.label }]}>
+              {t.bookshelf.title}
             </Text>
           </View>
 
           <View style={styles.headerActions}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={viewMode === 'grid' ? '切换为列表视图' : '切换为封面网格'}
+              accessibilityLabel={
+                viewMode === 'grid' ? t.bookshelf.viewListA11y : t.bookshelf.viewGridA11y
+              }
               onPress={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
               style={[styles.toolbarIconBtn, { backgroundColor: chrome.cardBg }]}
             >
@@ -131,7 +152,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
 
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="导入本地图书"
+              accessibilityLabel={t.bookshelf.importLocalBtn}
               onPress={onImportBook}
               disabled={importing}
               style={[styles.importBtn, { backgroundColor: chrome.accentFill }]}
@@ -141,14 +162,14 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
               ) : (
                 <>
                   <Ionicons name="add" size={20} color="#FFFFFF" />
-                  <Text style={styles.importBtnText}>导入</Text>
+                  <Text style={styles.importBtnText}>{t.bookshelf.importBtn}</Text>
                 </>
               )}
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Explicit-dismiss inline feedback banner (accessibility.md > Cognitive) */}
+        {/* Explicit-dismiss Status Feedback Banner */}
         {statusMessage ? (
           <View
             accessibilityRole="alert"
@@ -158,12 +179,10 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
             ]}
           >
             <Ionicons name="checkmark-circle" size={18} color={chrome.accentOnSoft} />
-            <Text style={[styles.statusBannerText, { color: chrome.label }]}>
-              {statusMessage}
-            </Text>
+            <Text style={[styles.statusBannerText, { color: chrome.label }]}>{statusMessage}</Text>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="关闭提示"
+              accessibilityLabel={t.bookshelf.close}
               onPress={onDismissStatus}
               style={styles.dismissStatusBtn}
             >
@@ -174,27 +193,144 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
 
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, 24) + 20 },
-          ]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 28 }]}
         >
-          {/* iOS Search Field */}
+          {/* Daily Reading Pulse Pill (links to Stats) */}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t.bookshelf.todayPulse(todayMinutes, dailyGoalMinutes)}
+            activeOpacity={0.85}
+            onPress={onJumpToStats}
+            style={[styles.pulseCard, { backgroundColor: chrome.cardBg }]}
+          >
+            <View style={styles.pulseLeft}>
+              <View style={[styles.pulseIconCircle, { backgroundColor: chrome.accentSoft }]}>
+                <Ionicons name="flame" size={18} color={chrome.accentOnSoft} />
+              </View>
+              <View style={styles.pulseTextWrap}>
+                <View style={styles.pulseTitleRow}>
+                  <Text style={[styles.pulseTitle, { color: chrome.label }]}>
+                    {t.bookshelf.todayPulse(todayMinutes, dailyGoalMinutes)}
+                  </Text>
+                  <View style={[styles.streakChip, { backgroundColor: chrome.accentSoft }]}>
+                    <Text style={[styles.streakChipText, { color: chrome.accentOnSoft }]}>
+                      {t.bookshelf.streakPill(streakDays)}
+                    </Text>
+                  </View>
+                </View>
+                <View style={[styles.pulseTrack, { backgroundColor: chrome.fieldBg }]}>
+                  <View
+                    style={[
+                      styles.pulseFill,
+                      {
+                        backgroundColor: chrome.accentFill,
+                        width: `${Math.max(4, goalPct)}%`,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={chrome.secondaryLabel} />
+          </TouchableOpacity>
+
+          {/* Hero Featured "Currently Reading" Desk Card */}
+          {recentBook && !searchQuery.trim() && formatFilter === 'all' ? (
+            <View style={styles.sectionWrap}>
+              <Text style={[styles.sectionHeader, { color: chrome.secondaryLabel }]}>
+                {t.bookshelf.currentlyReading}
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`${t.bookshelf.continueReading} ${recentBook.title}`}
+                activeOpacity={0.88}
+                onPress={() => onOpenBook(recentBook)}
+                style={[styles.heroCard, { backgroundColor: chrome.cardBg }]}
+              >
+                <View style={[styles.heroShelfTint, { backgroundColor: chrome.shelfLedge }]}>
+                  <BookCover
+                    book={recentBook}
+                    width={92}
+                    height={130}
+                    progressPercent={progressMap[recentBook.id]?.percent ?? 0}
+                  />
+                </View>
+
+                <View style={styles.heroBody}>
+                  <View style={styles.heroTopMeta}>
+                    <Text style={[styles.heroFormatTag, { color: chrome.accentText }]}>
+                      {FORMAT_META[recentBook.format].label}
+                    </Text>
+                    <Text style={[styles.heroTime, { color: chrome.secondaryLabel }]}>
+                      {formatRelativeTime(recentBook.lastReadAt, language)}
+                    </Text>
+                  </View>
+
+                  <Text
+                    style={[styles.heroTitle, { color: chrome.label, fontFamily: serifFont }]}
+                    numberOfLines={2}
+                  >
+                    {recentBook.title}
+                  </Text>
+
+                  <Text style={[styles.heroAuthor, { color: chrome.secondaryLabel }]} numberOfLines={1}>
+                    {recentBook.author} · {t.bookshelf.chapters(recentBook.totalChapters)} ·{' '}
+                    {formatWordCount(recentBook.totalWords, language)}
+                  </Text>
+
+                  {recentBook.description ? (
+                    <Text
+                      style={[styles.heroExcerpt, { color: chrome.secondaryLabel }]}
+                      numberOfLines={2}
+                    >
+                      {recentBook.description}
+                    </Text>
+                  ) : null}
+
+                  <View style={styles.heroFooter}>
+                    <View style={styles.heroProgressWrap}>
+                      <View style={[styles.progressTrack, { backgroundColor: chrome.fieldBg }]}>
+                        <View
+                          style={[
+                            styles.progressFill,
+                            {
+                              backgroundColor: chrome.accentFill,
+                              width: `${Math.max(4, progressMap[recentBook.id]?.percent ?? 0)}%`,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Text style={[styles.progressLabel, { color: chrome.secondaryLabel }]}>
+                        {progressMap[recentBook.id]?.percent ?? 0}%
+                      </Text>
+                    </View>
+
+                    <View style={[styles.heroCtaBtn, { backgroundColor: chrome.accentFill }]}>
+                      <Text style={styles.heroCtaText}>{t.bookshelf.continueReading}</Text>
+                      <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
+                    </View>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {/* Search & Format Filter */}
           <View style={[styles.searchBox, { backgroundColor: chrome.fieldBg }]}>
             <Ionicons name="search" size={18} color={chrome.secondaryLabel} />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="搜索书名、作者或文件名"
+              placeholder={t.bookshelf.searchPlaceholder}
               placeholderTextColor={chrome.secondaryLabel}
               returnKeyType="search"
-              accessibilityLabel="搜索书架图书"
+              accessibilityLabel={t.bookshelf.searchPlaceholder}
               style={[styles.searchInput, { color: chrome.label }]}
             />
             {searchQuery.length > 0 ? (
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="清空搜索"
+                accessibilityLabel={t.bookshelf.close}
                 onPress={() => setSearchQuery('')}
                 style={styles.clearBtn}
               >
@@ -203,13 +339,12 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
             ) : null}
           </View>
 
-          {/* Format Filter Pills */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterRow}
           >
-            {FILTER_OPTIONS.map((opt) => {
+            {filterOptions.map((opt) => {
               const active = formatFilter === opt.id;
               return (
                 <TouchableOpacity
@@ -238,80 +373,22 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
             })}
           </ScrollView>
 
-          {/* Continue Reading Spotlight */}
-          {recentBook && !searchQuery.trim() && formatFilter === 'all' ? (
-            <View style={styles.sectionWrap}>
-              <Text style={[styles.sectionHeader, { color: chrome.secondaryLabel }]}>正在阅读</Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={`继续阅读 ${recentBook.title}，已读 ${progressMap[recentBook.id]?.percent ?? 0}%`}
-                activeOpacity={0.84}
-                onPress={() => onOpenBook(recentBook)}
-                style={[styles.spotlightCard, { backgroundColor: chrome.cardBg }]}
-              >
-                <BookCover book={recentBook} width={76} height={106} compact />
-                <View style={styles.spotlightBody}>
-                  <View style={styles.spotlightTopRow}>
-                    <Text style={[styles.spotlightTag, { color: chrome.accentText }]}>
-                      {FORMAT_META[recentBook.format].label}
-                    </Text>
-                    <Text style={[styles.spotlightTime, { color: chrome.secondaryLabel }]}>
-                      {formatRelativeTime(recentBook.lastReadAt)}
-                    </Text>
-                  </View>
-                  <Text style={[styles.spotlightTitle, { color: chrome.label }]} numberOfLines={2}>
-                    {recentBook.title}
-                  </Text>
-                  <Text
-                    style={[styles.spotlightAuthor, { color: chrome.secondaryLabel }]}
-                    numberOfLines={1}
-                  >
-                    {recentBook.author} · {recentBook.totalChapters} 章节 ·{' '}
-                    {formatWordCount(recentBook.totalWords)}
-                  </Text>
-
-                  <View style={styles.spotlightFooter}>
-                    <View style={styles.progressTrackWrap}>
-                      <View style={[styles.progressTrack, { backgroundColor: chrome.fieldBg }]}>
-                        <View
-                          style={[
-                            styles.progressFill,
-                            {
-                              backgroundColor: chrome.accentFill,
-                              width: `${Math.max(4, progressMap[recentBook.id]?.percent ?? 0)}%`,
-                            },
-                          ]}
-                        />
-                      </View>
-                      <Text style={[styles.progressLabel, { color: chrome.secondaryLabel }]}>
-                        {progressMap[recentBook.id]?.percent ?? 0}%
-                      </Text>
-                    </View>
-                    <View style={[styles.continuePill, { backgroundColor: chrome.accentSoft }]}>
-                      <Text style={[styles.continuePillText, { color: chrome.accentOnSoft }]}>
-                        继续阅读
-                      </Text>
-                      <Ionicons name="chevron-forward" size={14} color={chrome.accentOnSoft} />
-                    </View>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-
-          {/* Library Collection */}
+          {/* Boutique Shelf Grid or Inset List */}
           <View style={styles.sectionWrap}>
             <Text style={[styles.sectionHeader, { color: chrome.secondaryLabel }]}>
-              {formatFilter === 'all' ? '全部图书' : `${formatFilter.toUpperCase()} 图书`}（
-              {sortedBooks.length}）
+              {formatFilter === 'all'
+                ? t.bookshelf.allBooks(sortedBooks.length)
+                : t.bookshelf.filteredBooks(formatFilter.toUpperCase(), sortedBooks.length)}
             </Text>
 
             {sortedBooks.length === 0 ? (
               <View style={[styles.emptyState, { backgroundColor: chrome.cardBg }]}>
                 <Ionicons name="book-outline" size={40} color={chrome.secondaryLabel} />
-                <Text style={[styles.emptyTitle, { color: chrome.label }]}>暂无匹配的图书</Text>
+                <Text style={[styles.emptyTitle, { color: chrome.label }]}>
+                  {t.bookshelf.emptyTitle}
+                </Text>
                 <Text style={[styles.emptySubtitle, { color: chrome.secondaryLabel }]}>
-                  点击下方按钮从设备导入 TXT、EPUB、PDF 或 Markdown 文件。
+                  {t.bookshelf.emptySubtitle}
                 </Text>
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -319,7 +396,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                   style={[styles.emptyImportBtn, { backgroundColor: chrome.accentFill }]}
                 >
                   <Ionicons name="document-text-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.importBtnText}>导入本地图书</Text>
+                  <Text style={styles.importBtnText}>{t.bookshelf.importLocalBtn}</Text>
                 </TouchableOpacity>
               </View>
             ) : viewMode === 'grid' ? (
@@ -327,19 +404,32 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                 {sortedBooks.map((book) => {
                   const progress = progressMap[book.id]?.percent ?? 0;
                   return (
-                    <View key={book.id} style={[styles.gridItem, { width: coverWidth }]}>
+                    <View
+                      key={book.id}
+                      style={[
+                        styles.gridCard,
+                        { width: cardWidth, backgroundColor: chrome.cardBg },
+                      ]}
+                    >
                       <TouchableOpacity
                         accessibilityRole="button"
-                        accessibilityLabel={`打开《${book.title}》，${book.author}，已读 ${progress}%`}
-                        activeOpacity={0.85}
+                        accessibilityLabel={`${book.title} ${book.author}`}
+                        activeOpacity={0.86}
                         onPress={() => onOpenBook(book)}
                         onLongPress={() => {
                           setConfirmDelete(false);
                           setSelectedBook(book);
                         }}
+                        style={[styles.coverStage, { backgroundColor: chrome.shelfLedge }]}
                       >
-                        <BookCover book={book} width={coverWidth} height={coverHeight} />
+                        <BookCover
+                          book={book}
+                          width={coverWidth}
+                          height={coverHeight}
+                          progressPercent={progress}
+                        />
                       </TouchableOpacity>
+
                       <View style={styles.gridMeta}>
                         <View style={styles.gridTitleRow}>
                           <Text
@@ -350,7 +440,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                           </Text>
                           <TouchableOpacity
                             accessibilityRole="button"
-                            accessibilityLabel={`查看《${book.title}》详情与管理选项`}
+                            accessibilityLabel={t.bookshelf.bookDetails}
                             onPress={() => {
                               setConfirmDelete(false);
                               setSelectedBook(book);
@@ -368,7 +458,15 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                           style={[styles.gridSub, { color: chrome.secondaryLabel }]}
                           numberOfLines={1}
                         >
-                          {progress > 0 ? `已读 ${progress}%` : '未开始'} · {book.author}
+                          {book.author}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.gridProgressText,
+                            { color: progress > 0 ? chrome.accentText : chrome.secondaryLabel },
+                          ]}
+                        >
+                          {progress > 0 ? t.bookshelf.readPercent(progress) : t.bookshelf.notStarted}
                         </Text>
                       </View>
                     </View>
@@ -378,20 +476,26 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
             ) : (
               <View style={[styles.insetListGroup, { backgroundColor: chrome.cardBg }]}>
                 {sortedBooks.map((book, idx) => {
-                  const stats = getBookStats(book.id);
-                  const percent = stats.progress?.percent ?? 0;
+                  const statsInfo = getBookStats(book.id);
+                  const percent = statsInfo.progress?.percent ?? 0;
                   const formatMeta = FORMAT_META[book.format];
                   const isLast = idx === sortedBooks.length - 1;
                   return (
                     <View key={book.id}>
                       <TouchableOpacity
                         accessibilityRole="button"
-                        accessibilityLabel={`打开《${book.title}》，${book.author}，已读 ${percent}%`}
+                        accessibilityLabel={`${book.title} ${book.author}`}
                         activeOpacity={0.82}
                         onPress={() => onOpenBook(book)}
                         style={styles.listRow}
                       >
-                        <BookCover book={book} width={54} height={76} compact />
+                        <BookCover
+                          book={book}
+                          width={56}
+                          height={78}
+                          compact
+                          progressPercent={percent}
+                        />
                         <View style={styles.listBody}>
                           <Text
                             style={[styles.listTitle, { color: chrome.label }]}
@@ -400,8 +504,8 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                             {book.title}
                           </Text>
                           <Text style={[styles.listMeta, { color: chrome.secondaryLabel }]}>
-                            {book.author} · {book.totalChapters} 章 ·{' '}
-                            {formatWordCount(book.totalWords)}
+                            {book.author} · {t.bookshelf.chapters(book.totalChapters)} ·{' '}
+                            {formatWordCount(book.totalWords, language)}
                           </Text>
                           <View style={styles.listBottomRow}>
                             <View style={[styles.miniTag, { backgroundColor: formatMeta.bg }]}>
@@ -409,22 +513,24 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                                 {formatMeta.label}
                               </Text>
                             </View>
-                            {stats.annotationCount > 0 ? (
+                            {statsInfo.annotationCount > 0 ? (
                               <Text
                                 style={[styles.listStatText, { color: chrome.secondaryLabel }]}
                               >
-                                {stats.annotationCount} 笔记
+                                {t.bookshelf.notesCount(statsInfo.annotationCount)}
                               </Text>
                             ) : null}
                             <View style={styles.listProgressSpacer} />
                             <Text style={[styles.listPercent, { color: chrome.accentText }]}>
-                              {percent > 0 ? `已读 ${percent}%` : '新导入'}
+                              {percent > 0
+                                ? t.bookshelf.readPercent(percent)
+                                : t.bookshelf.newlyAdded}
                             </Text>
                           </View>
                         </View>
                         <TouchableOpacity
                           accessibilityRole="button"
-                          accessibilityLabel={`管理《${book.title}》`}
+                          accessibilityLabel={t.bookshelf.bookDetails}
                           onPress={() => {
                             setConfirmDelete(false);
                             setSelectedBook(book);
@@ -452,7 +558,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
         </ScrollView>
       </View>
 
-      {/* Apple HIG Sheet: Book Details & Safe Destructive Confirmation */}
+      {/* Book Details Sheet */}
       <Modal
         visible={selectedBook !== null}
         transparent
@@ -471,35 +577,45 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
             <View style={[styles.sheetNavBar, { borderBottomColor: chrome.separator }]}>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="关闭图书详情"
                 onPress={() => setSelectedBook(null)}
                 style={styles.sheetNavBtn}
               >
-                <Text style={[styles.sheetNavCancel, { color: chrome.accentText }]}>关闭</Text>
+                <Text style={[styles.sheetNavCancel, { color: chrome.accentText }]}>
+                  {t.bookshelf.close}
+                </Text>
               </TouchableOpacity>
-              <Text style={[styles.sheetNavTitle, { color: chrome.label }]}>图书详情</Text>
+              <Text style={[styles.sheetNavTitle, { color: chrome.label }]}>
+                {t.bookshelf.bookDetails}
+              </Text>
               <View style={styles.sheetNavBtn} />
             </View>
 
             {selectedBook ? (
               <View style={styles.sheetContent}>
                 <View style={styles.sheetTop}>
-                  <BookCover book={selectedBook} width={68} height={96} compact />
+                  <BookCover
+                    book={selectedBook}
+                    width={70}
+                    height={98}
+                    compact
+                    progressPercent={progressMap[selectedBook.id]?.percent ?? 0}
+                  />
                   <View style={styles.sheetInfo}>
                     <Text style={[styles.sheetTitle, { color: chrome.label }]}>
                       {selectedBook.title}
                     </Text>
                     <Text style={[styles.sheetSub, { color: chrome.secondaryLabel }]}>
-                      作者：{selectedBook.author}
+                      {t.bookshelf.authorLabel}：{selectedBook.author}
                     </Text>
                     <Text style={[styles.sheetSub, { color: chrome.secondaryLabel }]}>
-                      {selectedBook.format.toUpperCase()} · {selectedBook.totalChapters} 章节 ·{' '}
+                      {selectedBook.format.toUpperCase()} ·{' '}
+                      {t.bookshelf.chapters(selectedBook.totalChapters)} ·{' '}
                       {formatFileSize(selectedBook.fileSize)}
                     </Text>
                     <Text style={[styles.sheetSub, { color: chrome.secondaryLabel }]}>
-                      进度 {progressMap[selectedBook.id]?.percent ?? 0}% ·{' '}
-                      {getBookStats(selectedBook.id).bookmarkCount} 书签 ·{' '}
-                      {getBookStats(selectedBook.id).annotationCount} 笔记
+                      {t.bookshelf.readPercent(progressMap[selectedBook.id]?.percent ?? 0)} ·{' '}
+                      {t.bookshelf.bookmarksCount(getBookStats(selectedBook.id).bookmarkCount)} ·{' '}
+                      {t.bookshelf.notesCount(getBookStats(selectedBook.id).annotationCount)}
                     </Text>
                   </View>
                 </View>
@@ -521,7 +637,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                     style={[styles.sheetPrimaryBtn, { backgroundColor: chrome.accentFill }]}
                   >
                     <Ionicons name="book-outline" size={18} color="#FFFFFF" />
-                    <Text style={styles.sheetPrimaryText}>开始阅读</Text>
+                    <Text style={styles.sheetPrimaryText}>{t.bookshelf.startReading}</Text>
                   </TouchableOpacity>
 
                   {!confirmDelete ? (
@@ -535,7 +651,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                     >
                       <Ionicons name="trash-outline" size={18} color={chrome.destructiveText} />
                       <Text style={[styles.sheetDangerText, { color: chrome.destructiveText }]}>
-                        移出书架
+                        {t.bookshelf.removeFromShelf}
                       </Text>
                     </TouchableOpacity>
                   ) : (
@@ -546,7 +662,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                         style={[styles.confirmCancelBtn, { backgroundColor: chrome.fieldBg }]}
                       >
                         <Text style={[styles.confirmCancelText, { color: chrome.label }]}>
-                          取消
+                          {t.bookshelf.cancel}
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -563,7 +679,9 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                         ]}
                       >
                         <Ionicons name="trash" size={17} color="#FFFFFF" />
-                        <Text style={styles.sheetPrimaryText}>确认删除本书及笔记</Text>
+                        <Text style={styles.sheetPrimaryText}>
+                          {t.bookshelf.confirmDeleteBook}
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   )}
@@ -592,23 +710,24 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingTop: 10,
     paddingBottom: 12,
     gap: 12,
   },
   titleColumn: {
     flex: 1,
   },
-  largeTitle: {
-    fontSize: 34,
-    lineHeight: 41,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-  },
-  subtitle: {
+  greetingText: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: 2,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  largeTitle: {
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
   headerActions: {
     flexDirection: 'row',
@@ -622,9 +741,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
-    shadowRadius: 4,
+    shadowRadius: 6,
     elevation: 2,
   },
   importBtn: {
@@ -666,7 +785,166 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 4,
+    paddingTop: 2,
+  },
+  pulseCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    marginBottom: 18,
+    gap: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  pulseLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  pulseIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pulseTextWrap: {
+    flex: 1,
+    gap: 6,
+  },
+  pulseTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  pulseTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  streakChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  streakChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  pulseTrack: {
+    height: 5,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  pulseFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  sectionWrap: {
+    marginBottom: 20,
+  },
+  sectionHeader: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    marginBottom: 10,
+    marginLeft: 2,
+  },
+  heroCard: {
+    flexDirection: 'row',
+    borderRadius: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 4,
+  },
+  heroShelfTint: {
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroBody: {
+    flex: 1,
+    padding: 16,
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  heroTopMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  heroFormatTag: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  heroTime: {
+    fontSize: 12,
+  },
+  heroTitle: {
+    fontSize: 19,
+    lineHeight: 25,
+    fontWeight: '700',
+  },
+  heroAuthor: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  heroExcerpt: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  heroFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    gap: 10,
+  },
+  heroProgressWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  progressTrack: {
+    flex: 1,
+    height: 5,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  progressLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    minWidth: 30,
+  },
+  heroCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 13,
+    height: 34,
+    borderRadius: 17,
+  },
+  heroCtaText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
   },
   searchBox: {
     flexDirection: 'row',
@@ -692,7 +970,7 @@ const styles = StyleSheet.create({
   filterRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 20,
+    marginBottom: 18,
   },
   filterChip: {
     paddingHorizontal: 15,
@@ -705,103 +983,28 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  sectionWrap: {
-    marginBottom: 22,
-  },
-  sectionHeader: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-    marginBottom: 10,
-    marginLeft: 2,
-  },
-  spotlightCard: {
-    flexDirection: 'row',
-    padding: 16,
-    borderRadius: 16,
-    gap: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  spotlightBody: {
-    flex: 1,
-    justifyContent: 'space-between',
-  },
-  spotlightTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  spotlightTag: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  spotlightTime: {
-    fontSize: 12,
-  },
-  spotlightTitle: {
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  spotlightAuthor: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 2,
-  },
-  spotlightFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 12,
-    gap: 10,
-  },
-  progressTrackWrap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  progressTrack: {
-    flex: 1,
-    height: 5,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  progressLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    minWidth: 32,
-  },
-  continuePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: 16,
-    gap: 2,
-  },
-  continuePillText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
   gridWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
   },
-  gridItem: {
-    marginBottom: 14,
+  gridCard: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  coverStage: {
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   gridMeta: {
-    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 12,
     gap: 2,
   },
   gridTitleRow: {
@@ -817,7 +1020,7 @@ const styles = StyleSheet.create({
   },
   moreIconBtn: {
     width: 32,
-    height: 32,
+    height: 28,
     marginRight: -6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -825,6 +1028,11 @@ const styles = StyleSheet.create({
   gridSub: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  gridProgressText: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
   },
   insetListGroup: {
     borderRadius: 16,
@@ -839,7 +1047,7 @@ const styles = StyleSheet.create({
   },
   rowSeparator: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 80,
+    marginLeft: 82,
   },
   listBody: {
     flex: 1,

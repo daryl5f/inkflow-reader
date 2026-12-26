@@ -17,9 +17,11 @@ import { ReaderSettingsModal } from '../components/ReaderSettingsModal';
 import { SearchModal } from '../components/SearchModal';
 import { TtsControlBar } from '../components/TtsControlBar';
 import { READER_THEMES, resolveFontFamily } from '../constants/themes';
+import { TRANSLATIONS } from '../i18n/translations';
 import { speakText, stopSpeaking } from '../services/ttsService';
 import {
   Annotation,
+  AppLanguage,
   Book,
   BookContent,
   Bookmark,
@@ -37,8 +39,10 @@ interface ReaderScreenProps {
   bookmarks: Bookmark[];
   annotations: Annotation[];
   settings: ReaderSettings;
+  language?: AppLanguage;
   onBack: () => void;
   onUpdateProgress: (progress: ReadingProgress) => void;
+  onRecordReadingSession?: (durationSeconds: number, chapterTitle: string) => void;
   onToggleBookmark: (chapterIndex: number, chapterTitle: string, excerpt: string) => void;
   onDeleteBookmark: (bookmarkId: string) => void;
   onSaveAnnotation: (payload: {
@@ -63,8 +67,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   bookmarks,
   annotations,
   settings,
+  language = 'zh',
   onBack,
   onUpdateProgress,
+  onRecordReadingSession,
   onToggleBookmark,
   onDeleteBookmark,
   onSaveAnnotation,
@@ -74,6 +80,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const theme = READER_THEMES[settings.theme];
+  const t = TRANSLATIONS[language];
   const fontFamily = resolveFontFamily(settings.fontFamily);
 
   const chapters = content.chapters;
@@ -107,6 +114,12 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const ttsPlayingRef = useRef(false);
   const chapterIndexRef = useRef(chapterIndex);
   const settingsRef = useRef(settings);
+  const sessionStartRef = useRef(Date.now());
+  const recordSessionRef = useRef(onRecordReadingSession);
+
+  useEffect(() => {
+    recordSessionRef.current = onRecordReadingSession;
+  }, [onRecordReadingSession]);
 
   useEffect(() => {
     ttsPlayingRef.current = ttsPlaying;
@@ -120,11 +133,26 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     settingsRef.current = settings;
   }, [settings]);
 
+  // Track real active reading time and persist on exit or every 60s
   useEffect(() => {
+    sessionStartRef.current = Date.now();
+
+    const flush = () => {
+      const elapsedSec = Math.floor((Date.now() - sessionStartRef.current) / 1000);
+      if (elapsedSec >= 15) {
+        const chTitle = chapters[chapterIndexRef.current]?.title ?? book.title;
+        recordSessionRef.current?.(elapsedSec, chTitle);
+        sessionStartRef.current = Date.now();
+      }
+    };
+
+    const interval = setInterval(flush, 60_000);
     return () => {
+      clearInterval(interval);
+      flush();
       stopSpeaking();
     };
-  }, []);
+  }, [book.title, chapters]);
 
   const currentChapter = chapters[chapterIndex] ?? chapters[0];
 
@@ -678,7 +706,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             onPress={() => setShowChrome(true)}
             style={styles.restoreMenuBtn}
           >
-            <Text style={[styles.minimalActionText, { color: theme.accent }]}>显示工具栏</Text>
+            <Text style={[styles.minimalActionText, { color: theme.accent }]}>
+              {t.reader.showToolbar}
+            </Text>
           </TouchableOpacity>
         </View>
       )}
@@ -693,8 +723,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         >
           <View style={[styles.pdfSegmentTrack, { backgroundColor: theme.segmentTrack }]}>
             {[
-              { id: 'original' as const, icon: 'document-outline' as const, label: '原版 PDF' },
-              { id: 'reflow' as const, icon: 'reader-outline' as const, label: '重排文本' },
+              { id: 'original' as const, icon: 'document-outline' as const, label: t.reader.originalPdf },
+              { id: 'reflow' as const, icon: 'reader-outline' as const, label: t.reader.reflowText },
             ].map((mode) => {
               const active = pdfViewMode === mode.id;
               return (
@@ -742,6 +772,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             pageNumber={chapterIndex + 1}
             totalPages={chapters.length}
             themeId={settings.theme}
+            language={language}
             onSwitchToReflow={() => setPdfViewMode('reflow')}
           />
         ) : settings.readingMode === 'scroll' ? (
@@ -762,7 +793,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             <View style={[styles.chapterFooter, { borderTopColor: theme.border }]}>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="上一章"
+                accessibilityLabel={t.reader.prevChapter}
                 disabled={chapterIndex <= 0}
                 onPress={() => goToChapter(chapterIndex - 1)}
                 style={[
@@ -775,12 +806,14 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                 ]}
               >
                 <Ionicons name="chevron-back" size={18} color={theme.text} />
-                <Text style={[styles.chapterNavText, { color: theme.text }]}>上一章</Text>
+                <Text style={[styles.chapterNavText, { color: theme.text }]}>
+                  {t.reader.prevChapter}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="下一章"
+                accessibilityLabel={t.reader.nextChapter}
                 disabled={chapterIndex >= maxChapterIdx}
                 onPress={() => goToChapter(chapterIndex + 1)}
                 style={[
@@ -792,7 +825,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                   },
                 ]}
               >
-                <Text style={[styles.chapterNavText, { color: '#FFFFFF' }]}>下一章</Text>
+                <Text style={[styles.chapterNavText, { color: '#FFFFFF' }]}>
+                  {t.reader.nextChapter}
+                </Text>
                 <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
@@ -820,7 +855,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             >
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="上一页"
+                accessibilityLabel={t.reader.prevPage}
                 onPress={handlePrevPage}
                 disabled={chapterIndex === 0 && safePageIndex === 0}
                 style={[
@@ -833,23 +868,25 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                 ]}
               >
                 <Ionicons name="chevron-back" size={17} color={theme.text} />
-                <Text style={[styles.pageFlipText, { color: theme.text }]}>上一页</Text>
+                <Text style={[styles.pageFlipText, { color: theme.text }]}>
+                  {t.reader.prevPage}
+                </Text>
               </TouchableOpacity>
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="切换工具栏显隐"
+                accessibilityLabel={t.reader.showToolbar}
                 onPress={() => setShowChrome((prev) => !prev)}
                 style={styles.pageCenterTap}
               >
                 <Text style={[styles.pageIndicator, { color: theme.textSecondary }]}>
-                  第 {safePageIndex + 1} / {pages.length} 页 · {chapterIndex + 1}/{chapters.length} 章
+                  {safePageIndex + 1} / {pages.length} · {chapterIndex + 1}/{chapters.length}
                 </Text>
               </Pressable>
 
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="下一页"
+                accessibilityLabel={t.reader.nextPage}
                 onPress={handleNextPage}
                 disabled={chapterIndex === maxChapterIdx && safePageIndex + 1 >= pages.length}
                 style={[
@@ -862,7 +899,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                   },
                 ]}
               >
-                <Text style={[styles.pageFlipText, { color: theme.text }]}>下一页</Text>
+                <Text style={[styles.pageFlipText, { color: theme.text }]}>
+                  {t.reader.nextPage}
+                </Text>
                 <Ionicons name="chevron-forward" size={17} color={theme.text} />
               </TouchableOpacity>
             </View>
@@ -880,6 +919,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             rate={settings.ttsRate}
             autoNextChapter={settings.ttsAutoNextChapter}
             themeId={settings.theme}
+            language={language}
             onTogglePlay={handleToggleTtsPlay}
             onPrev={() => speakBlockAt(chapterIndex, Math.max(0, ttsBlockIndex - 1))}
             onNext={() => speakBlockAt(chapterIndex, ttsBlockIndex + 1)}
@@ -907,7 +947,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           <View style={styles.progressBarRow}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="跳到上一章"
+              accessibilityLabel={t.reader.prevChapter}
               disabled={chapterIndex <= 0}
               onPress={() => goToChapter(chapterIndex - 1)}
               style={styles.scrubActionBtn}
@@ -921,7 +961,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                   },
                 ]}
               >
-                上一章
+                {t.reader.prevChapter}
               </Text>
             </TouchableOpacity>
 
@@ -941,7 +981,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="跳到下一章"
+              accessibilityLabel={t.reader.nextChapter}
               disabled={chapterIndex >= maxChapterIdx}
               onPress={() => goToChapter(chapterIndex + 1)}
               style={[styles.scrubActionBtn, styles.scrubActionRight]}
@@ -955,7 +995,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                   },
                 ]}
               >
-                下一章
+                {t.reader.nextChapter}
               </Text>
             </TouchableOpacity>
           </View>
@@ -963,7 +1003,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           <View style={styles.bottomActions}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="打开章节目录"
+              accessibilityLabel={t.reader.toc}
               style={styles.bottomActionBtn}
               onPress={() => {
                 setDrawerInitialTab('toc');
@@ -971,12 +1011,14 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               }}
             >
               <Ionicons name="list-outline" size={21} color={theme.text} />
-              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>目录</Text>
+              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
+                {t.reader.toc}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={`打开划线笔记，共 ${bookAnnotations.length} 条`}
+              accessibilityLabel={t.reader.notes}
               style={styles.bottomActionBtn}
               onPress={() => {
                 setDrawerInitialTab('notes');
@@ -985,24 +1027,27 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             >
               <Ionicons name="create-outline" size={21} color={theme.text} />
               <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
-                笔记{bookAnnotations.length > 0 ? `(${bookAnnotations.length})` : ''}
+                {t.reader.notes}
+                {bookAnnotations.length > 0 ? `(${bookAnnotations.length})` : ''}
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="打开排版与主题设置"
+              accessibilityLabel={t.reader.typography}
               style={styles.bottomActionBtn}
               onPress={() => setSettingsVisible(true)}
             >
               <Ionicons name="text-outline" size={21} color={theme.text} />
-              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>排版</Text>
+              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
+                {t.reader.typography}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={
-                settings.readingMode === 'paged' ? '切换为上下滚动模式' : '切换为左右翻页模式'
+                settings.readingMode === 'paged' ? t.reader.scrollMode : t.reader.pagedMode
               }
               style={styles.bottomActionBtn}
               onPress={() =>
@@ -1017,13 +1062,13 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                 color={theme.text}
               />
               <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
-                {settings.readingMode === 'paged' ? '翻页' : '滚动'}
+                {settings.readingMode === 'paged' ? t.reader.pagedMode : t.reader.scrollMode}
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={ttsPlaying ? '暂停听书' : '开始听书'}
+              accessibilityLabel={t.reader.listen}
               style={styles.bottomActionBtn}
               onPress={handleToggleTtsFromHeader}
             >
@@ -1038,7 +1083,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                   { color: ttsActive ? theme.accent : theme.textSecondary },
                 ]}
               >
-                听书
+                {t.reader.listen}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1055,6 +1100,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         bookmarks={bookBookmarks}
         annotations={bookAnnotations}
         themeId={settings.theme}
+        language={language}
         onSelectChapter={(idx) => goToChapter(idx, 0)}
         onSelectAnnotation={handleJumpToBlock}
         onDeleteBookmark={onDeleteBookmark}
@@ -1065,6 +1111,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       <ReaderSettingsModal
         visible={settingsVisible}
         settings={settings}
+        language={language}
         onUpdate={onUpdateSettings}
         onClose={() => setSettingsVisible(false)}
       />
@@ -1073,6 +1120,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         visible={searchVisible}
         chapters={chapters}
         themeId={settings.theme}
+        language={language}
         onSelectResult={handleJumpToBlock}
         onClose={() => setSearchVisible(false)}
       />
@@ -1082,6 +1130,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         quote={selectedBlockForNote?.quote ?? ''}
         existingAnnotation={selectedBlockForNote?.existing}
         themeId={settings.theme}
+        language={language}
         onSave={(color, note) => {
           if (!selectedBlockForNote || !currentChapter) return;
           onSaveAnnotation({

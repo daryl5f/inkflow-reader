@@ -10,13 +10,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { READER_THEMES } from '../constants/themes';
-import { Annotation, HighlightColor, ReaderThemeId } from '../types/book';
+import { TRANSLATIONS } from '../i18n/translations';
+import { Annotation, AppLanguage, HighlightColor, ReaderThemeId } from '../types/book';
 
 interface AnnotationModalProps {
   visible: boolean;
   quote: string;
   existingAnnotation?: Annotation | null;
   themeId: ReaderThemeId;
+  language?: AppLanguage;
   onSave: (color: HighlightColor, note: string) => void;
   onDelete?: () => void;
   onSpeakFromHere: () => void;
@@ -30,12 +32,14 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
   quote,
   existingAnnotation,
   themeId,
+  language = 'zh',
   onSave,
   onDelete,
   onSpeakFromHere,
   onClose,
 }) => {
   const theme = READER_THEMES[themeId];
+  const t = TRANSLATIONS[language];
   const [color, setColor] = useState<HighlightColor>('amber');
   const [note, setNote] = useState('');
 
@@ -64,10 +68,10 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
               onPress={onClose}
               style={styles.navSide}
             >
-              <Text style={[styles.cancelText, { color: theme.accent }]}>取消</Text>
+              <Text style={[styles.cancelText, { color: theme.accent }]}>{t.bookshelf.cancel}</Text>
             </TouchableOpacity>
             <Text style={[styles.title, { color: theme.text }]}>
-              {existingAnnotation ? '编辑笔记' : '划线与笔记'}
+              {existingAnnotation ? t.reader.editHighlightTitle : t.reader.highlightTitle}
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
@@ -77,7 +81,7 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
               }}
               style={[styles.navSide, styles.navRight]}
             >
-              <Text style={[styles.saveNavText, { color: theme.accent }]}>保存</Text>
+              <Text style={[styles.saveNavText, { color: theme.accent }]}>{t.reader.save}</Text>
             </TouchableOpacity>
           </View>
 
@@ -101,11 +105,12 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
               {COLORS.map((c) => {
                 const info = theme.highlights[c];
                 const active = color === c;
+                const colorLabel = language === 'en' ? info.labelEn : info.label;
                 return (
                   <TouchableOpacity
                     key={c}
                     accessibilityRole="radio"
-                    accessibilityLabel={`高亮颜色 ${info.label}`}
+                    accessibilityLabel={colorLabel}
                     accessibilityState={{ selected: active }}
                     onPress={() => setColor(c)}
                     style={[
@@ -117,7 +122,7 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
                     ]}
                   >
                     <View style={[styles.colorDot, { backgroundColor: info.dot }]} />
-                    <Text style={[styles.colorLabel, { color: theme.text }]}>{info.label}</Text>
+                    <Text style={[styles.colorLabel, { color: theme.text }]}>{colorLabel}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -127,11 +132,11 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
             <TextInput
               value={note}
               onChangeText={setNote}
-              placeholder="写下你的读书感悟或批注（选填）"
+              placeholder={t.reader.notePlaceholder}
               placeholderTextColor={theme.textSecondary}
               multiline
               numberOfLines={3}
-              accessibilityLabel="读书笔记输入框"
+              accessibilityLabel={t.reader.notePlaceholder}
               style={[
                 styles.noteInput,
                 {
@@ -153,13 +158,15 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
                 style={[styles.secondaryBtn, { backgroundColor: theme.segmentTrack }]}
               >
                 <Ionicons name="headset-outline" size={18} color={theme.text} />
-                <Text style={[styles.secondaryText, { color: theme.text }]}>从此段开始听书</Text>
+                <Text style={[styles.secondaryText, { color: theme.text }]}>
+                  {t.reader.speakFromHere}
+                </Text>
               </TouchableOpacity>
 
               {existingAnnotation && onDelete ? (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="删除此划线和笔记"
+                  accessibilityLabel={t.reader.deleteBtn}
                   onPress={() => {
                     onDelete();
                     onClose();
@@ -167,7 +174,9 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
                   style={[styles.deleteBtn, { backgroundColor: theme.segmentTrack }]}
                 >
                   <Ionicons name="trash-outline" size={18} color={theme.destructiveText} />
-                  <Text style={[styles.deleteText, { color: theme.destructiveText }]}>删除</Text>
+                  <Text style={[styles.deleteText, { color: theme.destructiveText }]}>
+                    {t.reader.deleteBtn}
+                  </Text>
                 </TouchableOpacity>
               ) : null}
             </View>

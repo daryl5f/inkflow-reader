@@ -2,14 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { READER_THEMES } from '../constants/themes';
+import { TRANSLATIONS } from '../i18n/translations';
 import { base64ToBytes } from '../parsers/encoding';
-import { ReaderThemeId } from '../types/book';
+import { AppLanguage, ReaderThemeId } from '../types/book';
 
 interface PdfOriginalViewerProps {
   pdfBase64: string;
   pageNumber: number;
   totalPages: number;
   themeId: ReaderThemeId;
+  language?: AppLanguage;
   onSwitchToReflow: () => void;
 }
 
@@ -18,9 +20,11 @@ export const PdfOriginalViewer: React.FC<PdfOriginalViewerProps> = ({
   pageNumber,
   totalPages,
   themeId,
+  language = 'zh',
   onSwitchToReflow,
 }) => {
   const theme = READER_THEMES[themeId];
+  const t = TRANSLATIONS[language];
   const [zoom, setZoom] = useState(100);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
 
@@ -53,7 +57,7 @@ export const PdfOriginalViewer: React.FC<PdfOriginalViewerProps> = ({
 <body>
   <object data="data:application/pdf;base64,${safeBase64}#page=${pageNumber}&zoom=${zoom}" type="application/pdf">
     <p style="font-family: -apple-system, sans-serif; padding: 20px; color: ${theme.text};">
-      当前设备 WebView 不支持内嵌 PDF 渲染，请切换到“重排文本”模式阅读。
+      PDF inline preview unavailable. Switch to Reflow Text mode to read.
     </p>
   </object>
 </body>
@@ -67,7 +71,7 @@ export const PdfOriginalViewer: React.FC<PdfOriginalViewerProps> = ({
         : `data:application/pdf;base64,${pdfBase64}#page=${pageNumber}`;
 
       return React.createElement('iframe', {
-        title: 'PDF 原版视图',
+        title: t.reader.originalPdf,
         src: iframeSrc,
         style: {
           width: '100%',
@@ -100,12 +104,12 @@ export const PdfOriginalViewer: React.FC<PdfOriginalViewerProps> = ({
         ]}
       >
         <Text style={[styles.pageHint, { color: theme.textSecondary }]}>
-          原版 PDF · 共 {totalPages} 页
+          {t.reader.pdfPageInfo(totalPages)}
         </Text>
         <View style={styles.zoomControls}>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="缩小 PDF 页面"
+            accessibilityLabel="Zoom out"
             onPress={() => setZoom((z) => Math.max(50, z - 25))}
             style={[styles.zoomBtn, { backgroundColor: theme.segmentTrack }]}
           >
@@ -114,7 +118,7 @@ export const PdfOriginalViewer: React.FC<PdfOriginalViewerProps> = ({
           <Text style={[styles.zoomValue, { color: theme.text }]}>{zoom}%</Text>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="放大 PDF 页面"
+            accessibilityLabel="Zoom in"
             onPress={() => setZoom((z) => Math.min(250, z + 25))}
             style={[styles.zoomBtn, { backgroundColor: theme.segmentTrack }]}
           >
@@ -125,7 +129,9 @@ export const PdfOriginalViewer: React.FC<PdfOriginalViewerProps> = ({
             onPress={onSwitchToReflow}
             style={[styles.reflowBtn, { backgroundColor: theme.accentSoft }]}
           >
-            <Text style={[styles.reflowBtnText, { color: theme.accent }]}>重排/听书</Text>
+            <Text style={[styles.reflowBtnText, { color: theme.accent }]}>
+              {t.reader.switchToReflow}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>

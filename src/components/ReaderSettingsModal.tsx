@@ -9,36 +9,40 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { FONT_OPTIONS, READER_THEMES } from '../constants/themes';
-import { ReaderSettings, ReaderThemeId } from '../types/book';
+import { TRANSLATIONS } from '../i18n/translations';
+import { AppLanguage, ReaderSettings, ReaderThemeId } from '../types/book';
 
 interface ReaderSettingsModalProps {
   visible: boolean;
   settings: ReaderSettings;
+  language?: AppLanguage;
   onUpdate: (patch: Partial<ReaderSettings>) => void;
   onClose: () => void;
 }
 
 const THEME_ORDER: ReaderThemeId[] = ['paper', 'sepia', 'sage', 'night'];
 
-const LINE_HEIGHT_PRESETS = [
-  { label: '紧凑', value: 1.5 },
-  { label: '适中', value: 1.8 },
-  { label: '舒展', value: 2.1 },
-];
-
-const MARGIN_PRESETS = [
-  { label: '宽幅', value: 16 },
-  { label: '标准', value: 20 },
-  { label: '留白', value: 28 },
-];
-
 export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
   visible,
   settings,
+  language = 'zh',
   onUpdate,
   onClose,
 }) => {
   const theme = READER_THEMES[settings.theme];
+  const t = TRANSLATIONS[language];
+
+  const lineHeightPresets = [
+    { label: t.reader.lineCompact, value: 1.5 },
+    { label: t.reader.lineNormal, value: 1.8 },
+    { label: t.reader.lineRelaxed, value: 2.1 },
+  ];
+
+  const marginPresets = [
+    { label: t.reader.marginWide, value: 16 },
+    { label: t.reader.marginNormal, value: 20 },
+    { label: t.reader.marginAiry, value: 28 },
+  ];
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -54,25 +58,25 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
           {/* Apple HIG Sheet Top Bar */}
           <View style={[styles.titleRow, { borderBottomColor: theme.border }]}>
             <View style={styles.navSide} />
-            <Text style={[styles.panelTitle, { color: theme.text }]}>排版与主题</Text>
+            <Text style={[styles.panelTitle, { color: theme.text }]}>{t.reader.settingsTitle}</Text>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="完成排版设置"
+              accessibilityLabel={t.settings.done}
               onPress={onClose}
               style={[styles.navSide, styles.navRight]}
             >
-              <Text style={[styles.doneText, { color: theme.accent }]}>完成</Text>
+              <Text style={[styles.doneText, { color: theme.accent }]}>{t.settings.done}</Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.body}>
             {/* Font Size Stepper */}
             <View style={styles.row}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>字号</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.fontSize}</Text>
               <View style={[styles.stepperPill, { backgroundColor: theme.segmentTrack }]}>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="减小字号"
+                  accessibilityLabel="A-"
                   onPress={() => onUpdate({ fontSize: Math.max(14, settings.fontSize - 1) })}
                   style={[styles.stepBtn, { backgroundColor: theme.segmentSelected }]}
                 >
@@ -83,7 +87,7 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
                 </Text>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="增大字号"
+                  accessibilityLabel="A+"
                   onPress={() => onUpdate({ fontSize: Math.min(28, settings.fontSize + 1) })}
                   style={[styles.stepBtn, { backgroundColor: theme.segmentSelected }]}
                 >
@@ -94,9 +98,9 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
 
             {/* Line Height Segmented Control */}
             <View style={styles.row}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>行距</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.lineHeight}</Text>
               <View style={[styles.segmentTrack, { backgroundColor: theme.segmentTrack }]}>
-                {LINE_HEIGHT_PRESETS.map((preset) => {
+                {lineHeightPresets.map((preset) => {
                   const active = Math.abs(settings.lineHeight - preset.value) < 0.05;
                   return (
                     <TouchableOpacity
@@ -131,9 +135,9 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
 
             {/* Page Margin Segmented Control */}
             <View style={styles.row}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>边距</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.margins}</Text>
               <View style={[styles.segmentTrack, { backgroundColor: theme.segmentTrack }]}>
-                {MARGIN_PRESETS.map((preset) => {
+                {marginPresets.map((preset) => {
                   const active =
                     preset.value === 16
                       ? settings.horizontalPadding <= 18
@@ -173,11 +177,11 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
 
             {/* Reading Mode Segmented Control */}
             <View style={styles.row}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>翻页</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.pageTurn}</Text>
               <View style={[styles.segmentTrack, { backgroundColor: theme.segmentTrack }]}>
                 {[
-                  { id: 'scroll' as const, label: '上下滚动' },
-                  { id: 'paged' as const, label: '左右翻页' },
+                  { id: 'scroll' as const, label: t.reader.scrollOption },
+                  { id: 'paged' as const, label: t.reader.pagedOption },
                 ].map((mode) => {
                   const active = settings.readingMode === mode.id;
                   return (
@@ -213,7 +217,7 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
 
             {/* Font Family */}
             <View style={styles.sectionBlock}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>字体</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.fontFamily}</Text>
               <View style={styles.fontGrid}>
                 {FONT_OPTIONS.map((opt) => {
                   const active = settings.fontFamily === opt.id;
@@ -237,7 +241,7 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
                           { color: active ? theme.accent : theme.text },
                         ]}
                       >
-                        {opt.label}
+                        {language === 'en' ? opt.labelEn : opt.label}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -247,16 +251,17 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
 
             {/* Paper Themes */}
             <View style={styles.sectionBlock}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>纸张主题</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.paperTheme}</Text>
               <View style={styles.themeRow}>
                 {THEME_ORDER.map((id) => {
                   const swatch = READER_THEMES[id];
                   const active = settings.theme === id;
+                  const swatchName = language === 'en' ? swatch.labelEn : swatch.label;
                   return (
                     <TouchableOpacity
                       key={id}
                       accessibilityRole="radio"
-                      accessibilityLabel={`${swatch.label}主题`}
+                      accessibilityLabel={swatchName}
                       accessibilityState={{ selected: active }}
                       onPress={() => onUpdate({ theme: id })}
                       style={[
@@ -269,7 +274,7 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
                       ]}
                     >
                       <Text style={[styles.themeItemText, { color: swatch.text }]}>
-                        {swatch.label}
+                        {swatchName}
                       </Text>
                       {active ? (
                         <Ionicons name="checkmark-circle" size={16} color={swatch.accent} />

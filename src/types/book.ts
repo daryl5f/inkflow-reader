@@ -1,5 +1,37 @@
 export type BookFormat = 'txt' | 'epub' | 'pdf' | 'md';
 
+export type AppLanguage = 'zh' | 'en';
+export type AppearanceMode = 'system' | 'light' | 'dark';
+export type AccentColorId = 'blue' | 'amber' | 'forest' | 'indigo' | 'crimson';
+export type MainTabId = 'bookshelf' | 'stats' | 'settings';
+
+export interface AppPreferences {
+  language: AppLanguage;
+  appearance: AppearanceMode;
+  accentColor: AccentColorId;
+  dailyGoalMinutes: number;
+}
+
+export interface ReadingSession {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string;
+  bookFormat: BookFormat;
+  coverColor: string;
+  coverAccent: string;
+  chapterTitle: string;
+  durationSeconds: number;
+  endedAt: number;
+  dateKey: string;
+}
+
+export interface ReadingStats {
+  dailySeconds: Record<string, number>;
+  checkInDates: string[];
+  sessions: ReadingSession[];
+}
+
 export interface TextRun {
   text: string;
   bold?: boolean;

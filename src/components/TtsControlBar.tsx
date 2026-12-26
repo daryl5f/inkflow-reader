@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { READER_THEMES } from '../constants/themes';
-import { ReaderThemeId } from '../types/book';
+import { TRANSLATIONS } from '../i18n/translations';
+import { AppLanguage, ReaderThemeId } from '../types/book';
 
 interface TtsControlBarProps {
   isPlaying: boolean;
@@ -11,6 +12,7 @@ interface TtsControlBarProps {
   rate: number;
   autoNextChapter: boolean;
   themeId: ReaderThemeId;
+  language?: AppLanguage;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -26,6 +28,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
   rate,
   autoNextChapter,
   themeId,
+  language = 'zh',
   onTogglePlay,
   onPrev,
   onNext,
@@ -34,6 +37,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
   onStop,
 }) => {
   const theme = READER_THEMES[themeId];
+  const t = TRANSLATIONS[language];
 
   return (
     <View
@@ -53,13 +57,13 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
             color={theme.accent}
           />
           <Text style={[styles.statusText, { color: theme.text }]} numberOfLines={1}>
-            {isPlaying ? '正在语音朗读' : '朗读已暂停'} · 第 {currentBlockIndex + 1} /{' '}
-            {Math.max(1, totalBlocks)} 段
+            {isPlaying ? t.reader.ttsPlaying : t.reader.ttsPaused} ·{' '}
+            {t.reader.ttsSegment(currentBlockIndex + 1, Math.max(1, totalBlocks))}
           </Text>
         </View>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel="停止并关闭听书"
+          accessibilityLabel={t.bookshelf.close}
           onPress={onStop}
           style={styles.closeBtn}
         >
@@ -70,7 +74,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
       <View style={styles.controlsRow}>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel={`调整语速，当前 ${rate} 倍速`}
+          accessibilityLabel={`${rate}x`}
           onPress={onCycleRate}
           style={[styles.pillBtn, { backgroundColor: theme.segmentTrack }]}
         >
@@ -82,7 +86,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
         <View style={styles.transportGroup}>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="朗读上一段"
+            accessibilityLabel={t.reader.prevPage}
             onPress={onPrev}
             style={styles.transportBtn}
           >
@@ -90,7 +94,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel={isPlaying ? '暂停朗读' : '继续朗读'}
+            accessibilityLabel={isPlaying ? t.reader.ttsPaused : t.reader.ttsPlaying}
             onPress={onTogglePlay}
             style={[styles.playBtn, { backgroundColor: theme.accentFill }]}
           >
@@ -98,7 +102,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="朗读下一段"
+            accessibilityLabel={t.reader.nextPage}
             onPress={onNext}
             style={styles.transportBtn}
           >
@@ -109,7 +113,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
         <TouchableOpacity
           accessibilityRole="switch"
           accessibilityState={{ checked: autoNextChapter }}
-          accessibilityLabel="自动续读下一章"
+          accessibilityLabel={t.reader.autoNextChapter}
           onPress={onToggleAutoNext}
           style={[
             styles.pillBtn,
@@ -124,7 +128,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
               { color: autoNextChapter ? theme.accent : theme.textSecondary },
             ]}
           >
-            自动续章
+            {t.reader.autoNextChapter}
           </Text>
         </TouchableOpacity>
       </View>

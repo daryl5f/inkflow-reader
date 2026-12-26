@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { READER_THEMES } from '../constants/themes';
-import { Annotation, Bookmark, Chapter, ReaderThemeId } from '../types/book';
+import { TRANSLATIONS } from '../i18n/translations';
+import { Annotation, AppLanguage, Bookmark, Chapter, ReaderThemeId } from '../types/book';
 import { formatRelativeTime, formatWordCount } from '../utils/formatters';
 
 interface ReaderDrawerModalProps {
@@ -22,6 +23,7 @@ interface ReaderDrawerModalProps {
   bookmarks: Bookmark[];
   annotations: Annotation[];
   themeId: ReaderThemeId;
+  language?: AppLanguage;
   onSelectChapter: (chapterIndex: number) => void;
   onSelectAnnotation: (chapterIndex: number, blockIndex: number) => void;
   onDeleteBookmark: (bookmarkId: string) => void;
@@ -38,6 +40,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
   bookmarks,
   annotations,
   themeId,
+  language = 'zh',
   onSelectChapter,
   onSelectAnnotation,
   onDeleteBookmark,
@@ -45,6 +48,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
   onClose,
 }) => {
   const theme = READER_THEMES[themeId];
+  const t = TRANSLATIONS[language];
   const [activeTab, setActiveTab] = useState<'toc' | 'bookmarks' | 'notes'>(initialTab);
 
   React.useEffect(() => {
@@ -70,16 +74,17 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
                 {bookTitle}
               </Text>
               <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                {chapters.length} 章节 · {bookmarks.length} 书签 · {annotations.length} 笔记
+                {t.bookshelf.chapters(chapters.length)} · {t.bookshelf.bookmarksCount(bookmarks.length)} ·{' '}
+                {t.bookshelf.notesCount(annotations.length)}
               </Text>
             </View>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="关闭目录与笔记"
+              accessibilityLabel={t.settings.done}
               onPress={onClose}
               style={styles.doneBtn}
             >
-              <Text style={[styles.doneText, { color: theme.accent }]}>完成</Text>
+              <Text style={[styles.doneText, { color: theme.accent }]}>{t.settings.done}</Text>
             </TouchableOpacity>
           </View>
 
@@ -87,9 +92,9 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
           <View style={styles.segmentWrap}>
             <View style={[styles.segmentTrack, { backgroundColor: theme.segmentTrack }]}>
               {[
-                { id: 'toc' as const, label: `目录 (${chapters.length})` },
-                { id: 'bookmarks' as const, label: `书签 (${bookmarks.length})` },
-                { id: 'notes' as const, label: `笔记 (${annotations.length})` },
+                { id: 'toc' as const, label: `${t.reader.toc} (${chapters.length})` },
+                { id: 'bookmarks' as const, label: `${t.reader.drawerBookmarks} (${bookmarks.length})` },
+                { id: 'notes' as const, label: `${t.reader.drawerNotes} (${annotations.length})` },
               ].map((tab) => {
                 const active = activeTab === tab.id;
                 return (
@@ -158,7 +163,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
                         {chapter.title}
                       </Text>
                       <Text style={[styles.tocMeta, { color: theme.textSecondary }]}>
-                        {formatWordCount(chapter.wordCount)}
+                        {formatWordCount(chapter.wordCount, language)}
                       </Text>
                     </View>
                     {isCurrent ? (
@@ -174,7 +179,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
                 <View style={styles.emptyBox}>
                   <Ionicons name="bookmark-outline" size={34} color={theme.textSecondary} />
                   <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                    暂无书签，点击阅读页右上角书签图标即可收藏当前章节。
+                    {t.reader.emptyBookmarks}
                   </Text>
                 </View>
               ) : (
@@ -197,7 +202,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
                       </Text>
                       <TouchableOpacity
                         accessibilityRole="button"
-                        accessibilityLabel="删除此书签"
+                        accessibilityLabel={t.reader.deleteBtn}
                         onPress={() => onDeleteBookmark(bm.id)}
                         style={styles.cardDeleteBtn}
                       >
@@ -208,7 +213,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
                       {bm.excerpt}
                     </Text>
                     <Text style={[styles.cardTime, { color: theme.textSecondary }]}>
-                      {formatRelativeTime(bm.createdAt)}
+                      {formatRelativeTime(bm.createdAt, language)}
                     </Text>
                   </TouchableOpacity>
                 ))
@@ -217,7 +222,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
               <View style={styles.emptyBox}>
                 <Ionicons name="create-outline" size={34} color={theme.textSecondary} />
                 <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                  暂无划线与笔记，阅读时轻点任意段落即可高亮并记录批注。
+                  {t.reader.emptyNotes}
                 </Text>
               </View>
             ) : (
@@ -245,7 +250,7 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
                       </Text>
                       <TouchableOpacity
                         accessibilityRole="button"
-                        accessibilityLabel="删除此划线笔记"
+                        accessibilityLabel={t.reader.deleteBtn}
                         onPress={() => onDeleteAnnotation(ann.id)}
                         style={styles.cardDeleteBtn}
                       >
@@ -264,11 +269,12 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
                     </View>
                     {ann.note ? (
                       <Text style={[styles.noteText, { color: theme.text }]}>
-                        笔记：{ann.note}
+                        {t.reader.notePrefix}
+                        {ann.note}
                       </Text>
                     ) : null}
                     <Text style={[styles.cardTime, { color: theme.textSecondary }]}>
-                      {formatRelativeTime(ann.updatedAt)}
+                      {formatRelativeTime(ann.updatedAt, language)}
                     </Text>
                   </TouchableOpacity>
                 );

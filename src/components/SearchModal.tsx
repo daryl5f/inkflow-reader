@@ -11,13 +11,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { READER_THEMES } from '../constants/themes';
+import { TRANSLATIONS } from '../i18n/translations';
 import { searchInChapters } from '../parsers/search';
-import { Chapter, ReaderThemeId } from '../types/book';
+import { AppLanguage, Chapter, ReaderThemeId } from '../types/book';
 
 interface SearchModalProps {
   visible: boolean;
   chapters: Chapter[];
   themeId: ReaderThemeId;
+  language?: AppLanguage;
   onSelectResult: (chapterIndex: number, blockIndex: number) => void;
   onClose: () => void;
 }
@@ -26,10 +28,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   visible,
   chapters,
   themeId,
+  language = 'zh',
   onSelectResult,
   onClose,
 }) => {
   const theme = READER_THEMES[themeId];
+  const t = TRANSLATIONS[language];
   const [query, setQuery] = useState('');
 
   const results = useMemo(() => searchInChapters(chapters, query), [chapters, query]);
@@ -51,17 +55,17 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               <TextInput
                 value={query}
                 onChangeText={setQuery}
-                placeholder="输入关键词全文搜索"
+                placeholder={t.reader.searchPlaceholder}
                 placeholderTextColor={theme.textSecondary}
                 returnKeyType="search"
                 autoFocus
-                accessibilityLabel="全书关键词搜索输入框"
+                accessibilityLabel={t.reader.searchPlaceholder}
                 style={[styles.input, { color: theme.text }]}
               />
               {query.length > 0 ? (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="清空搜索词"
+                  accessibilityLabel={t.bookshelf.close}
                   onPress={() => setQuery('')}
                   style={styles.clearBtn}
                 >
@@ -74,15 +78,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               onPress={onClose}
               style={styles.cancelBtn}
             >
-              <Text style={[styles.cancelText, { color: theme.accent }]}>取消</Text>
+              <Text style={[styles.cancelText, { color: theme.accent }]}>{t.bookshelf.cancel}</Text>
             </TouchableOpacity>
           </View>
 
           <View style={[styles.metaBar, { borderBottomColor: theme.border }]}>
             <Text style={[styles.metaText, { color: theme.textSecondary }]}>
               {query.trim()
-                ? `共找到 ${results.length} 处匹配`
-                : `在全书 ${chapters.length} 个章节中检索`}
+                ? t.reader.searchMatches(results.length)
+                : t.reader.searchScope(chapters.length)}
             </Text>
           </View>
 
@@ -91,7 +95,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               <View style={styles.emptyBox}>
                 <Ionicons name="search" size={32} color={theme.textSecondary} />
                 <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                  未找到包含「{query.trim()}」的段落
+                  {t.reader.searchEmpty(query.trim())}
                 </Text>
               </View>
             ) : (

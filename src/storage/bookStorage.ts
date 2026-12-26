@@ -1,14 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DEFAULT_READER_SETTINGS } from '../constants/themes';
+import { DEFAULT_APP_PREFERENCES, DEFAULT_READER_SETTINGS } from '../constants/themes';
 import { buildSampleSeedData } from '../data/sampleBooks';
 import {
   Annotation,
+  AppPreferences,
   Book,
   BookContent,
   Bookmark,
   ReaderSettings,
   ReadingProgress,
+  ReadingStats,
 } from '../types/book';
+import { buildSampleReadingStats } from '../utils/stats';
 
 const KEYS = {
   INITIALIZED: '@inkflow/initialized_v1',
@@ -17,6 +20,8 @@ const KEYS = {
   BOOKMARKS: '@inkflow/bookmarks_v1',
   ANNOTATIONS: '@inkflow/annotations_v1',
   SETTINGS: '@inkflow/settings_v1',
+  PREFERENCES: '@inkflow/preferences_v1',
+  STATS: '@inkflow/stats_v1',
   CONTENT_PREFIX: '@inkflow/content_v1/',
 };
 
@@ -26,6 +31,8 @@ export interface LibrarySnapshot {
   bookmarks: Bookmark[];
   annotations: Annotation[];
   settings: ReaderSettings;
+  preferences: AppPreferences;
+  stats: ReadingStats;
 }
 
 async function readJson<T>(key: string, fallback: T): Promise<T> {
@@ -69,13 +76,22 @@ export async function initializeLibrary(): Promise<LibrarySnapshot> {
     await AsyncStorage.setItem(KEYS.INITIALIZED, 'true');
   }
 
-  const [books, progressMap, bookmarks, annotations, savedSettings] = await Promise.all([
-    readJson<Book[]>(KEYS.BOOKS, []),
-    readJson<Record<string, ReadingProgress>>(KEYS.PROGRESS, {}),
-    readJson<Bookmark[]>(KEYS.BOOKMARKS, []),
-    readJson<Annotation[]>(KEYS.ANNOTATIONS, []),
-    readJson<Partial<ReaderSettings>>(KEYS.SETTINGS, {}),
-  ]);
+  // Seed stats separately so existing v1 installs automatically get sample reading stats on first upgrade
+  const existingStats = await AsyncStorage.getItem(KEYS.STATS);
+  if (!existingStats) {
+    await writeJson(KEYS.STATS, buildSampleReadingStats());
+  }
+
+  const [books, progressMap, bookmarks, annotations, savedSettings, savedPrefs, stats] =
+    await Promise.all([
+      readJson<Book[]>(KEYS.BOOKS, []),
+      readJson<Record<string, ReadingProgress>>(KEYS.PROGRESS, {}),
+      readJson<Bookmark[]>(KEYS.BOOKMARKS, []),
+      readJson<Annotation[]>(KEYS.ANNOTATIONS, []),
+      readJson<Partial<ReaderSettings>>(KEYS.SETTINGS, {}),
+      readJson<Partial<AppPreferences>>(KEYS.PREFERENCES, {}),
+      readJson<ReadingStats>(KEYS.STATS, buildSampleReadingStats()),
+    ]);
 
   return {
     books,
@@ -83,6 +99,8 @@ export async function initializeLibrary(): Promise<LibrarySnapshot> {
     bookmarks,
     annotations,
     settings: { ...DEFAULT_READER_SETTINGS, ...savedSettings },
+    preferences: { ...DEFAULT_APP_PREFERENCES, ...savedPrefs },
+    stats,
   };
 }
 
@@ -146,4 +164,12 @@ export async function saveAnnotations(annotations: Annotation[]): Promise<void> 
 
 export async function saveReaderSettings(settings: ReaderSettings): Promise<void> {
   await writeJson(KEYS.SETTINGS, settings);
+}
+
+export async function saveAppPreferences(preferences: AppPreferences): Promise<void> {
+  await writeJson(KEYS.PREFERENCES, preferences);
+}
+
+export async function saveReadingStats(stats: ReadingStats): Promise<void> {
+  await writeJson(KEYS.STATS, stats);
 }

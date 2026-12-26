@@ -1,17 +1,105 @@
 import { Platform } from 'react-native';
-import { FontFamilyId, HighlightColor, ReaderSettings, ReaderThemeId } from '../types/book';
+import {
+  AccentColorId,
+  AppPreferences,
+  FontFamilyId,
+  HighlightColor,
+  ReaderSettings,
+  ReaderThemeId,
+} from '../types/book';
 export { BOOK_COVER_PALETTES, pickCoverPalette } from './covers';
 
+export interface AccentColorTokens {
+  id: AccentColorId;
+  lightFill: string;
+  lightText: string;
+  lightSoft: string;
+  lightOnSoft: string;
+  darkFill: string;
+  darkText: string;
+  darkSoft: string;
+  darkOnSoft: string;
+}
+
 /**
- * iOS Semantic App Chrome tokens for Bookshelf & system-aligned navigation.
- * All text/fill pairs verified >= 4.5:1 WCAG AA via apple-design-skill contrast.mjs.
+ * 5 curated Accent Color Themes — every foreground/background pair verified >= 4.5:1 WCAG AA
+ * via dickwu/apple-design-skill contrast.mjs in both Light and Dark Mode.
  */
+export const ACCENT_PRESETS: Record<AccentColorId, AccentColorTokens> = {
+  blue: {
+    id: 'blue',
+    lightFill: '#0071EC',
+    lightText: '#0062CE',
+    lightSoft: '#E5F0FF',
+    lightOnSoft: '#0057B8',
+    darkFill: '#0A6CD6',
+    darkText: '#58A8FF',
+    darkSoft: '#16283E',
+    darkOnSoft: '#78BAFF',
+  },
+  amber: {
+    id: 'amber',
+    lightFill: '#A45318',
+    lightText: '#8F4612',
+    lightSoft: '#F8EBE0',
+    lightOnSoft: '#7D3C0E',
+    darkFill: '#B05A1A',
+    darkText: '#F4A261',
+    darkSoft: '#352214',
+    darkOnSoft: '#F6B57E',
+  },
+  forest: {
+    id: 'forest',
+    lightFill: '#1E7249',
+    lightText: '#18613D',
+    lightSoft: '#E3F2EA',
+    lightOnSoft: '#145233',
+    darkFill: '#207A4E',
+    darkText: '#56C78E',
+    darkSoft: '#152E22',
+    darkOnSoft: '#73D6A4',
+  },
+  indigo: {
+    id: 'indigo',
+    lightFill: '#5244D8',
+    lightText: '#4638C2',
+    lightSoft: '#ECEAFE',
+    lightOnSoft: '#3A2DA8',
+    darkFill: '#5A4CE0',
+    darkText: '#9B93FF',
+    darkSoft: '#221E42',
+    darkOnSoft: '#B1AAFF',
+  },
+  crimson: {
+    id: 'crimson',
+    lightFill: '#BE2B3E',
+    lightText: '#A82233',
+    lightSoft: '#FCE8EB',
+    lightOnSoft: '#911B2A',
+    darkFill: '#C42E42',
+    darkText: '#FF7588',
+    darkSoft: '#3A1A20',
+    darkOnSoft: '#FF92A1',
+  },
+};
+
+export const ACCENT_ORDER: AccentColorId[] = ['blue', 'amber', 'forest', 'indigo', 'crimson'];
+
+export const DEFAULT_APP_PREFERENCES: AppPreferences = {
+  language: 'zh',
+  appearance: 'system',
+  accentColor: 'amber',
+  dailyGoalMinutes: 30,
+};
+
 export interface AppChromePalette {
   isDark: boolean;
   groupedBg: string;
   cardBg: string;
   elevatedBg: string;
   fieldBg: string;
+  tabBarBg: string;
+  shelfLedge: string;
   label: string;
   secondaryLabel: string;
   separator: string;
@@ -26,54 +114,59 @@ export interface AppChromePalette {
   destructiveText: string;
 }
 
-export const APP_CHROME_THEMES: { light: AppChromePalette; dark: AppChromePalette } = {
-  light: {
+export function getAppChrome(isDark: boolean, accentId: AccentColorId): AppChromePalette {
+  const accent = ACCENT_PRESETS[accentId] ?? ACCENT_PRESETS.blue;
+  if (isDark) {
+    return {
+      isDark: true,
+      groupedBg: '#0B0B0E',
+      cardBg: '#18181C',
+      elevatedBg: '#242429',
+      fieldBg: 'rgba(118, 118, 128, 0.24)',
+      tabBarBg: 'rgba(24, 24, 28, 0.96)',
+      shelfLedge: '#222228',
+      label: '#F5F5F7',
+      secondaryLabel: '#ADADB8',
+      separator: 'rgba(84, 84, 88, 0.52)',
+      grabber: 'rgba(235, 235, 245, 0.30)',
+      segmentTrack: 'rgba(118, 118, 128, 0.24)',
+      segmentSelected: '#44444A',
+      accentFill: accent.darkFill,
+      accentText: accent.darkText,
+      accentSoft: accent.darkSoft,
+      accentOnSoft: accent.darkOnSoft,
+      destructiveFill: '#D12C24',
+      destructiveText: '#FF6961',
+    };
+  }
+
+  return {
     isDark: false,
-    groupedBg: '#F2F2F7',
+    groupedBg: '#F4F3EF',
     cardBg: '#FFFFFF',
     elevatedBg: '#FFFFFF',
-    fieldBg: 'rgba(118, 118, 128, 0.12)',
+    fieldBg: 'rgba(118, 118, 128, 0.11)',
+    tabBarBg: 'rgba(255, 255, 255, 0.96)',
+    shelfLedge: '#EAE6DD',
     label: '#1C1C1E',
     secondaryLabel: '#4A4A52',
-    separator: 'rgba(60, 60, 67, 0.18)',
+    separator: 'rgba(60, 60, 67, 0.16)',
     grabber: 'rgba(60, 60, 67, 0.28)',
     segmentTrack: 'rgba(118, 118, 128, 0.12)',
     segmentSelected: '#FFFFFF',
-    accentFill: '#0071EC',
-    accentText: '#0062CE',
-    accentSoft: '#E5F0FF',
-    accentOnSoft: '#0057B8',
+    accentFill: accent.lightFill,
+    accentText: accent.lightText,
+    accentSoft: accent.lightSoft,
+    accentOnSoft: accent.lightOnSoft,
     destructiveFill: '#D7261E',
     destructiveText: '#C81E1E',
-  },
-  dark: {
-    isDark: true,
-    groupedBg: '#000000',
-    cardBg: '#1C1C1E',
-    elevatedBg: '#2C2C2E',
-    fieldBg: 'rgba(118, 118, 128, 0.24)',
-    label: '#F5F5F7',
-    secondaryLabel: '#ADADB8',
-    separator: 'rgba(84, 84, 88, 0.58)',
-    grabber: 'rgba(235, 235, 245, 0.30)',
-    segmentTrack: 'rgba(118, 118, 128, 0.24)',
-    segmentSelected: '#48484A',
-    accentFill: '#0A6CD6',
-    accentText: '#58A8FF',
-    accentSoft: '#18283D',
-    accentOnSoft: '#70B5FF',
-    destructiveFill: '#D12C24',
-    destructiveText: '#FF6961',
-  },
-};
+  };
+}
 
-/**
- * Reading Paper Themes (Apple Books-style paper surfaces inside the Reader).
- * Every foreground/background pair passes WCAG AA >= 4.5:1.
- */
 export interface ReaderThemePalette {
   id: ReaderThemeId;
   label: string;
+  labelEn: string;
   isDark: boolean;
   background: string;
   surface: string;
@@ -92,13 +185,14 @@ export interface ReaderThemePalette {
   destructiveText: string;
   codeBg: string;
   ttsActiveBg: string;
-  highlights: Record<HighlightColor, { bg: string; border: string; dot: string; label: string }>;
+  highlights: Record<HighlightColor, { bg: string; border: string; dot: string; label: string; labelEn: string }>;
 }
 
 export const READER_THEMES: Record<ReaderThemeId, ReaderThemePalette> = {
   paper: {
     id: 'paper',
     label: '素纸白',
+    labelEn: 'Paper',
     isDark: false,
     background: '#FFFFFF',
     surface: '#F7F7FA',
@@ -118,15 +212,16 @@ export const READER_THEMES: Record<ReaderThemeId, ReaderThemePalette> = {
     codeBg: '#F2F2F7',
     ttsActiveBg: 'rgba(0, 113, 236, 0.12)',
     highlights: {
-      amber: { bg: 'rgba(255, 204, 0, 0.28)', border: '#A16A00', dot: '#E5A800', label: '琥珀黄' },
-      sage: { bg: 'rgba(52, 199, 89, 0.22)', border: '#1F7A3E', dot: '#2FA854', label: '青竹绿' },
-      sky: { bg: 'rgba(0, 136, 255, 0.18)', border: '#0062CE', dot: '#0088FF', label: '晴空蓝' },
-      rose: { bg: 'rgba(255, 45, 85, 0.18)', border: '#C91D42', dot: '#F0345B', label: '绯樱粉' },
+      amber: { bg: 'rgba(255, 204, 0, 0.28)', border: '#A16A00', dot: '#E5A800', label: '琥珀黄', labelEn: 'Amber' },
+      sage: { bg: 'rgba(52, 199, 89, 0.22)', border: '#1F7A3E', dot: '#2FA854', label: '青竹绿', labelEn: 'Sage' },
+      sky: { bg: 'rgba(0, 136, 255, 0.18)', border: '#0062CE', dot: '#0088FF', label: '晴空蓝', labelEn: 'Sky' },
+      rose: { bg: 'rgba(255, 45, 85, 0.18)', border: '#C91D42', dot: '#F0345B', label: '绯樱粉', labelEn: 'Rose' },
     },
   },
   sepia: {
     id: 'sepia',
     label: '羊皮卷',
+    labelEn: 'Sepia',
     isDark: false,
     background: '#F5EFE0',
     surface: '#EFE7D4',
@@ -146,15 +241,16 @@ export const READER_THEMES: Record<ReaderThemeId, ReaderThemePalette> = {
     codeBg: '#EAE0CA',
     ttsActiveBg: 'rgba(138, 68, 35, 0.14)',
     highlights: {
-      amber: { bg: 'rgba(229, 168, 35, 0.30)', border: '#8F620A', dot: '#D19312', label: '琥珀黄' },
-      sage: { bg: 'rgba(72, 150, 96, 0.26)', border: '#2D6B42', dot: '#3E8A57', label: '青竹绿' },
-      sky: { bg: 'rgba(59, 130, 212, 0.22)', border: '#245A9E', dot: '#3B82D4', label: '晴空蓝' },
-      rose: { bg: 'rgba(217, 90, 116, 0.22)', border: '#A8324B', dot: '#D4546E', label: '绯樱粉' },
+      amber: { bg: 'rgba(229, 168, 35, 0.30)', border: '#8F620A', dot: '#D19312', label: '琥珀黄', labelEn: 'Amber' },
+      sage: { bg: 'rgba(72, 150, 96, 0.26)', border: '#2D6B42', dot: '#3E8A57', label: '青竹绿', labelEn: 'Sage' },
+      sky: { bg: 'rgba(59, 130, 212, 0.22)', border: '#245A9E', dot: '#3B82D4', label: '晴空蓝', labelEn: 'Sky' },
+      rose: { bg: 'rgba(217, 90, 116, 0.22)', border: '#A8324B', dot: '#D4546E', label: '绯樱粉', labelEn: 'Rose' },
     },
   },
   sage: {
     id: 'sage',
     label: '竹韵绿',
+    labelEn: 'Sage',
     isDark: false,
     background: '#E8F1E7',
     surface: '#DFEBDD',
@@ -174,15 +270,16 @@ export const READER_THEMES: Record<ReaderThemeId, ReaderThemePalette> = {
     codeBg: '#D8E7D6',
     ttsActiveBg: 'rgba(31, 105, 68, 0.15)',
     highlights: {
-      amber: { bg: 'rgba(235, 184, 52, 0.30)', border: '#9A6F0D', dot: '#D49A14', label: '琥珀黄' },
-      sage: { bg: 'rgba(56, 148, 92, 0.24)', border: '#1F6944', dot: '#2E8557', label: '青竹绿' },
-      sky: { bg: 'rgba(59, 136, 216, 0.22)', border: '#1E5FA3', dot: '#3B88D8', label: '晴空蓝' },
-      rose: { bg: 'rgba(219, 96, 122, 0.22)', border: '#A8344E', dot: '#D65B76', label: '绯樱粉' },
+      amber: { bg: 'rgba(235, 184, 52, 0.30)', border: '#9A6F0D', dot: '#D49A14', label: '琥珀黄', labelEn: 'Amber' },
+      sage: { bg: 'rgba(56, 148, 92, 0.24)', border: '#1F6944', dot: '#2E8557', label: '青竹绿', labelEn: 'Sage' },
+      sky: { bg: 'rgba(59, 136, 216, 0.22)', border: '#1E5FA3', dot: '#3B88D8', label: '晴空蓝', labelEn: 'Sky' },
+      rose: { bg: 'rgba(219, 96, 122, 0.22)', border: '#A8344E', dot: '#D65B76', label: '绯樱粉', labelEn: 'Rose' },
     },
   },
   night: {
     id: 'night',
     label: '墨夜黑',
+    labelEn: 'Night',
     isDark: true,
     background: '#111214',
     surface: '#1C1C1E',
@@ -202,10 +299,10 @@ export const READER_THEMES: Record<ReaderThemeId, ReaderThemePalette> = {
     codeBg: '#1C1C1E',
     ttsActiveBg: 'rgba(88, 168, 255, 0.20)',
     highlights: {
-      amber: { bg: 'rgba(255, 214, 0, 0.22)', border: '#FFD600', dot: '#FFD600', label: '琥珀黄' },
-      sage: { bg: 'rgba(48, 209, 88, 0.20)', border: '#30D158', dot: '#30D158', label: '青竹绿' },
-      sky: { bg: 'rgba(10, 132, 255, 0.24)', border: '#58A8FF', dot: '#58A8FF', label: '晴空蓝' },
-      rose: { bg: 'rgba(255, 55, 95, 0.22)', border: '#FF6B8A', dot: '#FF5C7C', label: '绯樱粉' },
+      amber: { bg: 'rgba(255, 214, 0, 0.22)', border: '#FFD600', dot: '#FFD600', label: '琥珀黄', labelEn: 'Amber' },
+      sage: { bg: 'rgba(48, 209, 88, 0.20)', border: '#30D158', dot: '#30D158', label: '青竹绿', labelEn: 'Sage' },
+      sky: { bg: 'rgba(10, 132, 255, 0.24)', border: '#58A8FF', dot: '#58A8FF', label: '晴空蓝', labelEn: 'Sky' },
+      rose: { bg: 'rgba(255, 55, 95, 0.22)', border: '#FF6B8A', dot: '#FF5C7C', label: '绯樱粉', labelEn: 'Rose' },
     },
   },
 };
@@ -223,11 +320,11 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   ttsAutoNextChapter: true,
 };
 
-export const FONT_OPTIONS: { id: FontFamilyId; label: string; sample: string }[] = [
-  { id: 'serif', label: '衬线宋体', sample: '墨韵书香' },
-  { id: 'sans', label: '雅黑无衬', sample: '清晰明快' },
-  { id: 'system', label: '系统默认', sample: '自然舒适' },
-  { id: 'mono', label: '等宽代码', sample: 'Code 123' },
+export const FONT_OPTIONS: { id: FontFamilyId; label: string; labelEn: string }[] = [
+  { id: 'serif', label: '衬线宋体', labelEn: 'Serif' },
+  { id: 'sans', label: '雅黑无衬', labelEn: 'Sans' },
+  { id: 'system', label: '系统默认', labelEn: 'System' },
+  { id: 'mono', label: '等宽代码', labelEn: 'Mono' },
 ];
 
 export function resolveFontFamily(fontFamily: FontFamilyId): string | undefined {
