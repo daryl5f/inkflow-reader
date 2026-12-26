@@ -1,9 +1,20 @@
-export type BookFormat = 'txt' | 'epub' | 'pdf' | 'md';
+export type BookFormat =
+  | 'txt'
+  | 'epub'
+  | 'pdf'
+  | 'md'
+  | 'docx'
+  | 'mobi'
+  | 'fb2'
+  | 'html'
+  | 'rtf'
+  | 'cbz';
 
 export type AppLanguage = 'zh' | 'en';
 export type AppearanceMode = 'system' | 'light' | 'dark';
 export type AccentColorId = 'blue' | 'amber' | 'forest' | 'indigo' | 'crimson';
 export type MainTabId = 'bookshelf' | 'stats' | 'settings';
+export type BookshelfSortBy = 'recent' | 'title' | 'progress' | 'added';
 
 export interface AppPreferences {
   language: AppLanguage;
@@ -66,6 +77,11 @@ export type ContentBlock =
       index?: number;
     }
   | {
+      type: 'image';
+      uri: string;
+      caption?: string;
+    }
+  | {
       type: 'divider';
     };
 
@@ -99,6 +115,8 @@ export interface Book {
   totalChapters: number;
   totalWords: number;
   isSample?: boolean;
+  isFavorite?: boolean;
+  isFinished?: boolean;
 }
 
 export interface BookContent {
@@ -155,6 +173,11 @@ export interface ReaderSettings {
   horizontalPadding: number;
   fontFamily: FontFamilyId;
   readingMode: ReadingMode;
+  brightness: number; // 0.45..1.0 screen dimmer multiplier
+  fontWeight: 'regular' | 'medium';
+  firstLineIndent: boolean;
+  textAlign: 'left' | 'justify';
+  tapToTurnPage: boolean;
   ttsRate: number;
   ttsPitch: number;
   ttsAutoNextChapter: boolean;

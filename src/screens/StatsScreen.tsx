@@ -17,6 +17,7 @@ import {
   ReadingStats,
 } from '../types/book';
 import { formatRelativeTime } from '../utils/formatters';
+import { computeReadingBadges } from '../utils/badges';
 import {
   buildMonthCalendar,
   computeCheckInStreak,
@@ -78,6 +79,12 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({
   );
 
   const calendar = useMemo(() => buildMonthCalendar(stats), [stats]);
+
+  const badges = useMemo(
+    () => computeReadingBadges(books, annotations, stats, language),
+    [books, annotations, stats, language]
+  );
+  const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
 
   const sortedSessions = useMemo(
     () => [...stats.sessions].sort((a, b) => b.endedAt - a.endedAt).slice(0, 15),
@@ -344,6 +351,60 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({
                       </Text>
                     </View>
                   ) : null}
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Reading Achievement Badges */}
+          <View style={[styles.card, { backgroundColor: chrome.cardBg }]}>
+            <View style={styles.cardHeaderRow}>
+              <Text style={[styles.cardTitle, { color: chrome.label }]}>{t.stats.badgesTitle}</Text>
+              <View style={[styles.monthCountChip, { backgroundColor: chrome.accentSoft }]}>
+                <Text style={[styles.monthCountText, { color: chrome.accentOnSoft }]}>
+                  {t.stats.badgesUnlockedCount(unlockedBadgesCount, badges.length)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.badgeGrid}>
+              {badges.map((badge) => (
+                <View
+                  key={badge.id}
+                  style={[
+                    styles.badgeItem,
+                    {
+                      backgroundColor: badge.unlocked ? chrome.accentSoft : chrome.fieldBg,
+                      opacity: badge.unlocked ? 1 : 0.72,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.badgeIconCircle,
+                      {
+                        backgroundColor: badge.unlocked ? chrome.accentFill : chrome.cardBg,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={badge.icon as keyof typeof Ionicons.glyphMap}
+                      size={18}
+                      color={badge.unlocked ? '#FFFFFF' : chrome.secondaryLabel}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.badgeTitle,
+                      { color: badge.unlocked ? chrome.label : chrome.secondaryLabel },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {badge.title}
+                  </Text>
+                  <Text style={[styles.badgeSub, { color: chrome.secondaryLabel }]} numberOfLines={1}>
+                    {badge.unlocked ? '✓' : badge.progressText}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -689,6 +750,35 @@ const styles = StyleSheet.create({
   dayText: {
     fontSize: 13,
     fontVariant: ['tabular-nums'],
+  },
+  badgeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  badgeItem: {
+    width: '31%',
+    flexGrow: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    gap: 5,
+  },
+  badgeIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  badgeSub: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   logSection: {
     gap: 8,

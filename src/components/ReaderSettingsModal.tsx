@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -44,6 +45,8 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
     { label: t.reader.marginAiry, value: 28 },
   ];
 
+  const brightnessPct = Math.round((settings.brightness ?? 1) * 100);
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
@@ -55,7 +58,6 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
             <View style={[styles.handle, { backgroundColor: theme.grabber }]} />
           </View>
 
-          {/* Apple HIG Sheet Top Bar */}
           <View style={[styles.titleRow, { borderBottomColor: theme.border }]}>
             <View style={styles.navSide} />
             <Text style={[styles.panelTitle, { color: theme.text }]}>{t.reader.settingsTitle}</Text>
@@ -69,7 +71,44 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          <View style={styles.body}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.body}
+          >
+            {/* Screen Brightness Dimmer */}
+            <View style={styles.row}>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>
+                {t.reader.brightness}
+              </Text>
+              <View style={[styles.stepperPill, { backgroundColor: theme.segmentTrack }]}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease brightness"
+                  onPress={() =>
+                    onUpdate({
+                      brightness: Math.max(0.45, Math.round(((settings.brightness ?? 1) - 0.1) * 100) / 100),
+                    })
+                  }
+                  style={[styles.stepBtn, { backgroundColor: theme.segmentSelected }]}
+                >
+                  <Ionicons name="sunny-outline" size={16} color={theme.text} />
+                </TouchableOpacity>
+                <Text style={[styles.valueBadge, { color: theme.text }]}>{brightnessPct}%</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase brightness"
+                  onPress={() =>
+                    onUpdate({
+                      brightness: Math.min(1.0, Math.round(((settings.brightness ?? 1) + 0.1) * 100) / 100),
+                    })
+                  }
+                  style={[styles.stepBtn, { backgroundColor: theme.segmentSelected }]}
+                >
+                  <Ionicons name="sunny" size={19} color={theme.text} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
             {/* Font Size Stepper */}
             <View style={styles.row}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.fontSize}</Text>
@@ -93,6 +132,48 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
                 >
                   <Text style={[styles.stepBtnText, { color: theme.text }]}>A+</Text>
                 </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Font Weight & Text Align */}
+            <View style={styles.row}>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>
+                {t.reader.fontWeight}
+              </Text>
+              <View style={[styles.segmentTrack, { backgroundColor: theme.segmentTrack }]}>
+                {[
+                  { id: 'regular' as const, label: t.reader.weightRegular },
+                  { id: 'medium' as const, label: t.reader.weightMedium },
+                ].map((opt) => {
+                  const active = (settings.fontWeight ?? 'regular') === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => onUpdate({ fontWeight: opt.id })}
+                      style={[
+                        styles.segmentBtn,
+                        active && [
+                          styles.segmentBtnActive,
+                          { backgroundColor: theme.segmentSelected },
+                        ],
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentText,
+                          {
+                            color: active ? theme.text : theme.textSecondary,
+                            fontWeight: active ? '600' : '500',
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             </View>
 
@@ -175,13 +256,13 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
               </View>
             </View>
 
-            {/* Reading Mode Segmented Control */}
+            {/* Reading Mode */}
             <View style={styles.row}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.pageTurn}</Text>
               <View style={[styles.segmentTrack, { backgroundColor: theme.segmentTrack }]}>
                 {[
-                  { id: 'scroll' as const, label: t.reader.scrollOption },
                   { id: 'paged' as const, label: t.reader.pagedOption },
+                  { id: 'scroll' as const, label: t.reader.scrollOption },
                 ].map((mode) => {
                   const active = settings.readingMode === mode.id;
                   return (
@@ -215,9 +296,91 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
               </View>
             </View>
 
+            {/* Quick Toggles Row: Tap Left/Right to Page, First-Line Indent, Justify */}
+            <View style={styles.quickToggleRow}>
+              <TouchableOpacity
+                accessibilityRole="switch"
+                accessibilityState={{ checked: settings.tapToTurnPage ?? true }}
+                onPress={() => onUpdate({ tapToTurnPage: !(settings.tapToTurnPage ?? true) })}
+                style={[
+                  styles.toggleChip,
+                  {
+                    backgroundColor:
+                      (settings.tapToTurnPage ?? true) ? theme.accentSoft : theme.segmentTrack,
+                    borderColor:
+                      (settings.tapToTurnPage ?? true) ? theme.accent : 'transparent',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.toggleChipText,
+                    { color: (settings.tapToTurnPage ?? true) ? theme.accent : theme.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {t.reader.tapToTurn}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                accessibilityRole="switch"
+                accessibilityState={{ checked: Boolean(settings.firstLineIndent) }}
+                onPress={() => onUpdate({ firstLineIndent: !settings.firstLineIndent })}
+                style={[
+                  styles.toggleChip,
+                  {
+                    backgroundColor: settings.firstLineIndent ? theme.accentSoft : theme.segmentTrack,
+                    borderColor: settings.firstLineIndent ? theme.accent : 'transparent',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.toggleChipText,
+                    { color: settings.firstLineIndent ? theme.accent : theme.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {t.reader.firstLineIndent}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                accessibilityRole="switch"
+                accessibilityState={{ checked: settings.textAlign === 'justify' }}
+                onPress={() =>
+                  onUpdate({ textAlign: settings.textAlign === 'justify' ? 'left' : 'justify' })
+                }
+                style={[
+                  styles.toggleChip,
+                  {
+                    backgroundColor:
+                      settings.textAlign === 'justify' ? theme.accentSoft : theme.segmentTrack,
+                    borderColor: settings.textAlign === 'justify' ? theme.accent : 'transparent',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.toggleChipText,
+                    {
+                      color:
+                        settings.textAlign === 'justify' ? theme.accent : theme.textSecondary,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {t.reader.alignJustify}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
             {/* Font Family */}
             <View style={styles.sectionBlock}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.fontFamily}</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>
+                {t.reader.fontFamily}
+              </Text>
               <View style={styles.fontGrid}>
                 {FONT_OPTIONS.map((opt) => {
                   const active = settings.fontFamily === opt.id;
@@ -251,7 +414,9 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
 
             {/* Paper Themes */}
             <View style={styles.sectionBlock}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>{t.reader.paperTheme}</Text>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>
+                {t.reader.paperTheme}
+              </Text>
               <View style={styles.themeRow}>
                 {THEME_ORDER.map((id) => {
                   const swatch = READER_THEMES[id];
@@ -284,7 +449,7 @@ export const ReaderSettingsModal: React.FC<ReaderSettingsModalProps> = ({
                 })}
               </View>
             </View>
-          </View>
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -301,9 +466,9 @@ const styles = StyleSheet.create({
   panel: {
     width: '100%',
     maxWidth: 560,
+    maxHeight: '86%',
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
-    paddingBottom: 28,
     overflow: 'hidden',
   },
   handleBar: {
@@ -342,8 +507,9 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingHorizontal: 20,
-    paddingTop: 16,
-    gap: 14,
+    paddingTop: 14,
+    paddingBottom: 32,
+    gap: 13,
   },
   row: {
     flexDirection: 'row',
@@ -363,11 +529,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     borderRadius: 12,
     padding: 3,
-    height: 44,
+    height: 42,
   },
   stepBtn: {
-    width: 72,
-    height: 38,
+    width: 68,
+    height: 36,
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
@@ -391,7 +557,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderRadius: 12,
     padding: 3,
-    height: 44,
+    height: 42,
     gap: 2,
   },
   segmentBtn: {
@@ -410,6 +576,23 @@ const styles = StyleSheet.create({
   segmentText: {
     fontSize: 14,
   },
+  quickToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  toggleChip: {
+    flex: 1,
+    height: 40,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  toggleChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   sectionBlock: {
     gap: 8,
   },
@@ -419,7 +602,7 @@ const styles = StyleSheet.create({
   },
   fontChip: {
     flex: 1,
-    height: 44,
+    height: 42,
     borderRadius: 12,
     borderWidth: 1.5,
     alignItems: 'center',
@@ -435,7 +618,7 @@ const styles = StyleSheet.create({
   },
   themeItem: {
     flex: 1,
-    height: 50,
+    height: 48,
     borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',

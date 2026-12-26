@@ -148,6 +148,16 @@ export async function updateBookLastRead(bookId: string, timestamp: number): Pro
   return next;
 }
 
+export async function updateBookMeta(
+  bookId: string,
+  patch: Partial<Pick<Book, 'isFavorite' | 'isFinished'>>
+): Promise<Book[]> {
+  const books = await readJson<Book[]>(KEYS.BOOKS, []);
+  const next = books.map((b) => (b.id === bookId ? { ...b, ...patch } : b));
+  await writeJson(KEYS.BOOKS, next);
+  return next;
+}
+
 export async function saveReadingProgress(
   progressMap: Record<string, ReadingProgress>
 ): Promise<void> {

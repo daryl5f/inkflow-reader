@@ -42,7 +42,7 @@ function stripMarkdownSyntax(text: string): string {
 
 function finalizeChapter(index: number, title: string, blocks: ContentBlock[]): Chapter {
   const plainParts = blocks.map((b) => {
-    if (b.type === 'divider') return '';
+    if (b.type === 'divider' || b.type === 'image') return '';
     return b.text;
   });
   const plainText = plainParts.filter(Boolean).join('\n');

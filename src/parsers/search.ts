@@ -14,7 +14,7 @@ export function searchInChapters(
   for (const chapter of chapters) {
     for (let blockIdx = 0; blockIdx < chapter.blocks.length; blockIdx += 1) {
       const block = chapter.blocks[blockIdx];
-      if (block.type === 'divider') continue;
+      if (block.type === 'divider' || block.type === 'image') continue;
       const text = block.text;
       const lowerText = text.toLowerCase();
 

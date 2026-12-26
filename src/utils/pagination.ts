@@ -35,6 +35,8 @@ export function paginateChapterBlocks(
 
     if (block.type === 'divider') {
       blockHeight = 28;
+    } else if (block.type === 'image') {
+      blockHeight = Math.max(usableHeight * 0.88, 320);
     } else if (block.type === 'heading') {
       const headingSize = block.level === 1 ? fontSize * 1.45 : block.level === 2 ? fontSize * 1.25 : fontSize * 1.1;
       const lines = Math.max(1, Math.ceil(block.text.length / Math.max(8, Math.floor(usableWidth / (headingSize * 1.02)))));

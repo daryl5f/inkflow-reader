@@ -11,12 +11,14 @@ interface TtsControlBarProps {
   totalBlocks: number;
   rate: number;
   autoNextChapter: boolean;
+  sleepTimerMinutes: number | null;
   themeId: ReaderThemeId;
   language?: AppLanguage;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
   onCycleRate: () => void;
+  onCycleSleepTimer: () => void;
   onToggleAutoNext: () => void;
   onStop: () => void;
 }
@@ -27,12 +29,14 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
   totalBlocks,
   rate,
   autoNextChapter,
+  sleepTimerMinutes,
   themeId,
   language = 'zh',
   onTogglePlay,
   onPrev,
   onNext,
   onCycleRate,
+  onCycleSleepTimer,
   onToggleAutoNext,
   onStop,
 }) => {
@@ -72,16 +76,41 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
       </View>
 
       <View style={styles.controlsRow}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={`${rate}x`}
-          onPress={onCycleRate}
-          style={[styles.pillBtn, { backgroundColor: theme.segmentTrack }]}
-        >
-          <Text style={[styles.pillText, { color: theme.text }]}>
-            {rate.toFixed(2).replace(/\.00$/, '.0')}x
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.leftPills}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`${rate}x`}
+            onPress={onCycleRate}
+            style={[styles.pillBtn, { backgroundColor: theme.segmentTrack }]}
+          >
+            <Text style={[styles.pillText, { color: theme.text }]}>
+              {rate.toFixed(2).replace(/\.00$/, '.0')}x
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={
+              sleepTimerMinutes ? t.reader.sleepTimerMins(sleepTimerMinutes) : t.reader.sleepTimerOff
+            }
+            onPress={onCycleSleepTimer}
+            style={[
+              styles.pillBtn,
+              {
+                backgroundColor: sleepTimerMinutes ? theme.accentSoft : theme.segmentTrack,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.pillText,
+                { color: sleepTimerMinutes ? theme.accent : theme.textSecondary },
+              ]}
+            >
+              {sleepTimerMinutes ? t.reader.sleepTimerMins(sleepTimerMinutes) : t.reader.sleepTimerOff}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         <View style={styles.transportGroup}>
           <TouchableOpacity
@@ -90,7 +119,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
             onPress={onPrev}
             style={styles.transportBtn}
           >
-            <Ionicons name="play-skip-back" size={21} color={theme.text} />
+            <Ionicons name="play-skip-back" size={20} color={theme.text} />
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
@@ -98,7 +127,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
             onPress={onTogglePlay}
             style={[styles.playBtn, { backgroundColor: theme.accentFill }]}
           >
-            <Ionicons name={isPlaying ? 'pause' : 'play'} size={22} color="#FFFFFF" />
+            <Ionicons name={isPlaying ? 'pause' : 'play'} size={21} color="#FFFFFF" />
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
@@ -106,7 +135,7 @@ export const TtsControlBar: React.FC<TtsControlBarProps> = ({
             onPress={onNext}
             style={styles.transportBtn}
           >
-            <Ionicons name="play-skip-forward" size={21} color={theme.text} />
+            <Ionicons name="play-skip-forward" size={20} color={theme.text} />
           </TouchableOpacity>
         </View>
 
@@ -178,11 +207,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
+  },
+  leftPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   pillBtn: {
-    paddingHorizontal: 12,
-    height: 40,
-    borderRadius: 12,
+    paddingHorizontal: 9,
+    height: 38,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },

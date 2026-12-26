@@ -22,11 +22,16 @@ import {
   Book,
   BookFormat,
   Bookmark,
+  BookshelfSortBy,
   ReadingProgress,
   ReadingStats,
 } from '../types/book';
 import { formatFileSize, formatRelativeTime, formatWordCount } from '../utils/formatters';
 import { computeCheckInStreak, toDateKey } from '../utils/stats';
+
+type ShelfFilterId = 'all' | 'favorites' | 'finished' | BookFormat;
+
+const SORT_ORDER: BookshelfSortBy[] = ['recent', 'title', 'progress', 'added'];
 
 interface BookshelfScreenProps {
   books: Book[];
@@ -43,6 +48,7 @@ interface BookshelfScreenProps {
   onImportBook: () => void;
   onOpenBook: (book: Book) => void;
   onDeleteBook: (bookId: string) => void;
+  onUpdateBookMeta: (bookId: string, patch: Partial<Pick<Book, 'isFavorite' | 'isFinished'>>) => void;
   onJumpToStats: () => void;
 }
 
@@ -61,6 +67,7 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
   onImportBook,
   onOpenBook,
   onDeleteBook,
+  onUpdateBookMeta,
   onJumpToStats,
 }) => {
   const insets = useSafeAreaInsets();
@@ -69,18 +76,30 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
   const serifFont = resolveFontFamily('serif');
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [formatFilter, setFormatFilter] = useState<'all' | BookFormat>('all');
+  const [formatFilter, setFormatFilter] = useState<ShelfFilterId>('all');
+  const [sortBy, setSortBy] = useState<BookshelfSortBy>('recent');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const filterOptions: { id: 'all' | BookFormat; label: string }[] = [
-    { id: 'all', label: t.bookshelf.allFormats },
-    { id: 'txt', label: 'TXT' },
-    { id: 'epub', label: 'EPUB' },
-    { id: 'pdf', label: 'PDF' },
-    { id: 'md', label: 'Markdown' },
-  ];
+  const filterOptions = useMemo(() => {
+    const base: { id: ShelfFilterId; label: string }[] = [
+      { id: 'all', label: t.bookshelf.allFormats },
+      { id: 'favorites', label: `★ ${t.bookshelf.favoritesFilter}` },
+      { id: 'finished', label: `✓ ${t.bookshelf.finishedFilter}` },
+      { id: 'txt', label: 'TXT' },
+      { id: 'epub', label: 'EPUB' },
+      { id: 'pdf', label: 'PDF' },
+      { id: 'md', label: 'Markdown' },
+    ];
+    const extraFormats: BookFormat[] = ['docx', 'mobi', 'fb2', 'html', 'rtf', 'cbz'];
+    for (const fmt of extraFormats) {
+      if (books.some((b) => b.format === fmt)) {
+        base.push({ id: fmt, label: FORMAT_META[fmt].label });
+      }
+    }
+    return base;
+  }, [books, t]);
 
   const todayMinutes = Math.round((stats.dailySeconds[toDateKey()] ?? 0) / 60);
   const streakDays = computeCheckInStreak(stats.checkInDates);
@@ -89,7 +108,12 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
   const sortedBooks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return [...books]
-      .filter((b) => (formatFilter === 'all' ? true : b.format === formatFilter))
+      .filter((b) => {
+        if (formatFilter === 'all') return true;
+        if (formatFilter === 'favorites') return Boolean(b.isFavorite);
+        if (formatFilter === 'finished') return Boolean(b.isFinished);
+        return b.format === formatFilter;
+      })
       .filter((b) => {
         if (!query) return true;
         return (
@@ -98,8 +122,24 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
           b.fileName.toLowerCase().includes(query)
         );
       })
-      .sort((a, b) => b.lastReadAt - a.lastReadAt);
-  }, [books, formatFilter, searchQuery]);
+      .sort((a, b) => {
+        if (sortBy === 'title') return a.title.localeCompare(b.title);
+        if (sortBy === 'added') return b.addedAt - a.addedAt;
+        if (sortBy === 'progress') {
+          return (progressMap[b.id]?.percent ?? 0) - (progressMap[a.id]?.percent ?? 0);
+        }
+        // Recent: favorites float slightly or pure lastReadAt
+        return b.lastReadAt - a.lastReadAt;
+      });
+  }, [books, formatFilter, searchQuery, sortBy, progressMap]);
+
+  const cycleSort = () => {
+    const idx = SORT_ORDER.indexOf(sortBy);
+    setSortBy(SORT_ORDER[(idx + 1) % SORT_ORDER.length]);
+  };
+
+  const activeFilterLabel =
+    filterOptions.find((f) => f.id === formatFilter)?.label ?? formatFilter.toUpperCase();
 
   const recentBook = useMemo(() => {
     if (books.length === 0) return null;
@@ -375,11 +415,23 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
 
           {/* Boutique Shelf Grid or Inset List */}
           <View style={styles.sectionWrap}>
-            <Text style={[styles.sectionHeader, { color: chrome.secondaryLabel }]}>
-              {formatFilter === 'all'
-                ? t.bookshelf.allBooks(sortedBooks.length)
-                : t.bookshelf.filteredBooks(formatFilter.toUpperCase(), sortedBooks.length)}
-            </Text>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionHeader, { color: chrome.secondaryLabel }]}>
+                {formatFilter === 'all'
+                  ? t.bookshelf.allBooks(sortedBooks.length)
+                  : t.bookshelf.filteredBooks(activeFilterLabel, sortedBooks.length)}
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={cycleSort}
+                style={[styles.sortPill, { backgroundColor: chrome.cardBg }]}
+              >
+                <Ionicons name="swap-vertical" size={13} color={chrome.accentText} />
+                <Text style={[styles.sortPillText, { color: chrome.accentText }]}>
+                  {t.bookshelf.sortLabels[sortBy]}
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             {sortedBooks.length === 0 ? (
               <View style={[styles.emptyState, { backgroundColor: chrome.cardBg }]}>
@@ -426,8 +478,13 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                           book={book}
                           width={coverWidth}
                           height={coverHeight}
-                          progressPercent={progress}
+                          progressPercent={book.isFinished ? 100 : progress}
                         />
+                        {book.isFavorite ? (
+                          <View style={[styles.favCornerBadge, { backgroundColor: chrome.accentFill }]}>
+                            <Ionicons name="star" size={11} color="#FFFFFF" />
+                          </View>
+                        ) : null}
                       </TouchableOpacity>
 
                       <View style={styles.gridMeta}>
@@ -463,10 +520,19 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                         <Text
                           style={[
                             styles.gridProgressText,
-                            { color: progress > 0 ? chrome.accentText : chrome.secondaryLabel },
+                            {
+                              color:
+                                book.isFinished || progress > 0
+                                  ? chrome.accentText
+                                  : chrome.secondaryLabel,
+                            },
                           ]}
                         >
-                          {progress > 0 ? t.bookshelf.readPercent(progress) : t.bookshelf.notStarted}
+                          {book.isFinished
+                            ? `✓ ${t.bookshelf.finishedBadge}`
+                            : progress > 0
+                            ? t.bookshelf.readPercent(progress)
+                            : t.bookshelf.notStarted}
                         </Text>
                       </View>
                     </View>
@@ -494,13 +560,14 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                           width={56}
                           height={78}
                           compact
-                          progressPercent={percent}
+                          progressPercent={book.isFinished ? 100 : percent}
                         />
                         <View style={styles.listBody}>
                           <Text
                             style={[styles.listTitle, { color: chrome.label }]}
                             numberOfLines={1}
                           >
+                            {book.isFavorite ? '★ ' : ''}
                             {book.title}
                           </Text>
                           <Text style={[styles.listMeta, { color: chrome.secondaryLabel }]}>
@@ -522,7 +589,9 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                             ) : null}
                             <View style={styles.listProgressSpacer} />
                             <Text style={[styles.listPercent, { color: chrome.accentText }]}>
-                              {percent > 0
+                              {book.isFinished
+                                ? `✓ ${t.bookshelf.finishedBadge}`
+                                : percent > 0
                                 ? t.bookshelf.readPercent(percent)
                                 : t.bookshelf.newlyAdded}
                             </Text>
@@ -598,7 +667,9 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                     width={70}
                     height={98}
                     compact
-                    progressPercent={progressMap[selectedBook.id]?.percent ?? 0}
+                    progressPercent={
+                      selectedBook.isFinished ? 100 : progressMap[selectedBook.id]?.percent ?? 0
+                    }
                   />
                   <View style={styles.sheetInfo}>
                     <Text style={[styles.sheetTitle, { color: chrome.label }]}>
@@ -625,6 +696,75 @@ export const BookshelfScreen: React.FC<BookshelfScreenProps> = ({
                     {selectedBook.description}
                   </Text>
                 ) : null}
+
+                {/* Favorite & Finished quick status toggles */}
+                <View style={styles.metaToggleRow}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => {
+                      const nextVal = !selectedBook.isFavorite;
+                      onUpdateBookMeta(selectedBook.id, { isFavorite: nextVal });
+                      setSelectedBook({ ...selectedBook, isFavorite: nextVal });
+                    }}
+                    style={[
+                      styles.metaToggleBtn,
+                      {
+                        backgroundColor: selectedBook.isFavorite
+                          ? chrome.accentSoft
+                          : chrome.fieldBg,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={selectedBook.isFavorite ? 'star' : 'star-outline'}
+                      size={17}
+                      color={selectedBook.isFavorite ? chrome.accentOnSoft : chrome.label}
+                    />
+                    <Text
+                      style={[
+                        styles.metaToggleText,
+                        { color: selectedBook.isFavorite ? chrome.accentOnSoft : chrome.label },
+                      ]}
+                    >
+                      {selectedBook.isFavorite
+                        ? t.bookshelf.unfavoriteBtn
+                        : t.bookshelf.favoriteBtn}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => {
+                      const nextVal = !selectedBook.isFinished;
+                      onUpdateBookMeta(selectedBook.id, { isFinished: nextVal });
+                      setSelectedBook({ ...selectedBook, isFinished: nextVal });
+                    }}
+                    style={[
+                      styles.metaToggleBtn,
+                      {
+                        backgroundColor: selectedBook.isFinished
+                          ? chrome.accentSoft
+                          : chrome.fieldBg,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={selectedBook.isFinished ? 'checkmark-circle' : 'checkmark-circle-outline'}
+                      size={17}
+                      color={selectedBook.isFinished ? chrome.accentOnSoft : chrome.label}
+                    />
+                    <Text
+                      style={[
+                        styles.metaToggleText,
+                        { color: selectedBook.isFinished ? chrome.accentOnSoft : chrome.label },
+                      ]}
+                    >
+                      {selectedBook.isFinished
+                        ? t.bookshelf.markReadingBtn
+                        : t.bookshelf.markFinishedBtn}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
                 <View style={styles.sheetButtons}>
                   <TouchableOpacity
@@ -851,12 +991,56 @@ const styles = StyleSheet.create({
   sectionWrap: {
     marginBottom: 20,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
   sectionHeader: {
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '600',
-    marginBottom: 10,
     marginLeft: 2,
+  },
+  sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: 14,
+  },
+  sortPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  favCornerBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaToggleRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  metaToggleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 44,
+    borderRadius: 12,
+  },
+  metaToggleText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   heroCard: {
     flexDirection: 'row',

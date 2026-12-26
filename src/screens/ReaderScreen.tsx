@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  GestureResponderEvent,
+  Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +34,8 @@ import {
   ReaderSettings,
   ReadingProgress,
 } from '../types/book';
+import { estimateRemainingMinutes } from '../utils/badges';
+import { shareBookAnnotations, shareSingleQuote } from '../utils/exportNotes';
 import { paginateChapterBlocks } from '../utils/pagination';
 
 interface ReaderScreenProps {
@@ -59,6 +65,7 @@ interface ReaderScreenProps {
 }
 
 const TTS_RATES = [0.75, 1.0, 1.25, 1.5, 2.0];
+const SLEEP_TIMER_PRESETS: (number | null)[] = [null, 15, 30, 60];
 
 export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   book,
@@ -82,6 +89,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const theme = READER_THEMES[settings.theme];
   const t = TRANSLATIONS[language];
   const fontFamily = resolveFontFamily(settings.fontFamily);
+  const bodyWeight = (settings.fontWeight ?? 'regular') === 'medium' ? '500' : '400';
 
   const chapters = content.chapters;
   const maxChapterIdx = Math.max(0, chapters.length - 1);
@@ -92,6 +100,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const [pageIndex, setPageIndex] = useState(initialProgress?.pageIndex ?? 0);
   const [showChrome, setShowChrome] = useState(true);
   const [pdfViewMode, setPdfViewMode] = useState<'original' | 'reflow'>('reflow');
+  const [autoScrolling, setAutoScrolling] = useState(false);
 
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [drawerInitialTab, setDrawerInitialTab] = useState<'toc' | 'bookmarks' | 'notes'>('toc');
@@ -105,12 +114,18 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     existing: Annotation | null;
   } | null>(null);
 
-  // TTS state
+  // TTS & Sleep Timer state
   const [ttsActive, setTtsActive] = useState(false);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [ttsBlockIndex, setTtsBlockIndex] = useState(0);
+  const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | null>(null);
 
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const scrollOffsetRef = useRef(0);
+  const scrollContentHeightRef = useRef(0);
+  const scrollViewportHeightRef = useRef(height);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const ttsPlayingRef = useRef(false);
   const chapterIndexRef = useRef(chapterIndex);
   const settingsRef = useRef(settings);
@@ -154,6 +169,40 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     };
   }, [book.title, chapters]);
 
+  // TTS Sleep Timer countdown
+  useEffect(() => {
+    if (!ttsPlaying || sleepTimerMinutes === null) return undefined;
+    const timer = setInterval(() => {
+      setSleepTimerMinutes((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          stopSpeaking();
+          setTtsPlaying(false);
+          ttsPlayingRef.current = false;
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [ttsPlaying, sleepTimerMinutes]);
+
+  // Auto-scroll effect in Scroll Mode
+  useEffect(() => {
+    if (!autoScrolling || settings.readingMode !== 'scroll') return undefined;
+    const timer = setInterval(() => {
+      const maxY = Math.max(0, scrollContentHeightRef.current - scrollViewportHeightRef.current);
+      if (scrollOffsetRef.current >= maxY - 4) {
+        setAutoScrolling(false);
+        return;
+      }
+      const nextY = scrollOffsetRef.current + 2.2;
+      scrollOffsetRef.current = nextY;
+      scrollRef.current?.scrollTo({ y: nextY, animated: false });
+    }, 45);
+    return () => clearInterval(timer);
+  }, [autoScrolling, settings.readingMode]);
+
   const currentChapter = chapters[chapterIndex] ?? chapters[0];
 
   const bookBookmarks = useMemo(
@@ -181,31 +230,54 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     [bookBookmarks, chapterIndex]
   );
 
-  const pages = useMemo(() => {
-    if (!currentChapter) return [[]];
-    const effectiveWidth = Math.min(width, 720);
-    return paginateChapterBlocks(
-      currentChapter.blocks,
-      effectiveWidth,
-      height - insets.top - insets.bottom,
+  const computePagesForChapter = useCallback(
+    (chIdx: number) => {
+      const ch = chapters[chIdx];
+      if (!ch) return [[]];
+      const effectiveWidth = Math.min(width, 720);
+      return paginateChapterBlocks(
+        ch.blocks,
+        effectiveWidth,
+        height - insets.top - insets.bottom,
+        settings.fontSize,
+        settings.lineHeight,
+        settings.paragraphSpacing,
+        settings.horizontalPadding
+      );
+    },
+    [
+      chapters,
+      width,
+      height,
+      insets.top,
+      insets.bottom,
       settings.fontSize,
       settings.lineHeight,
       settings.paragraphSpacing,
-      settings.horizontalPadding
-    );
-  }, [
-    currentChapter,
-    width,
-    height,
-    insets.top,
-    insets.bottom,
-    settings.fontSize,
-    settings.lineHeight,
-    settings.paragraphSpacing,
-    settings.horizontalPadding,
-  ]);
+      settings.horizontalPadding,
+    ]
+  );
+
+  const pages = useMemo(
+    () => computePagesForChapter(chapterIndex),
+    [computePagesForChapter, chapterIndex]
+  );
 
   const safePageIndex = Math.min(pageIndex, Math.max(0, pages.length - 1));
+
+  // Estimated remaining minutes across remaining chapters
+  const remainingMinutes = useMemo(() => {
+    let wordsLeft = 0;
+    const currentRatio =
+      settings.readingMode === 'paged' && pages.length > 0
+        ? Math.max(0, 1 - (safePageIndex + 1) / pages.length)
+        : 0.5;
+    wordsLeft += Math.round((currentChapter?.wordCount ?? 0) * currentRatio);
+    for (let i = chapterIndex + 1; i < chapters.length; i += 1) {
+      wordsLeft += chapters[i].wordCount;
+    }
+    return estimateRemainingMinutes(wordsLeft);
+  }, [chapters, chapterIndex, currentChapter, pages.length, safePageIndex, settings.readingMode]);
 
   useEffect(() => {
     if (!currentChapter) return;
@@ -241,10 +313,117 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       setChapterIndex(clamped);
       setPageIndex(targetPage);
       setFocusedBlockIndex(targetBlock);
+      setAutoScrolling(false);
+      scrollOffsetRef.current = 0;
       scrollRef.current?.scrollTo({ y: 0, animated: false });
     },
     [maxChapterIdx]
   );
+
+  const handlePrevPage = useCallback(() => {
+    if (settings.readingMode === 'scroll') {
+      const step = Math.max(240, scrollViewportHeightRef.current * 0.78);
+      if (scrollOffsetRef.current <= 12 && chapterIndex > 0) {
+        goToChapter(chapterIndex - 1, 0);
+      } else {
+        const nextY = Math.max(0, scrollOffsetRef.current - step);
+        scrollOffsetRef.current = nextY;
+        scrollRef.current?.scrollTo({ y: nextY, animated: true });
+      }
+      return;
+    }
+
+    if (safePageIndex > 0) {
+      setPageIndex(safePageIndex - 1);
+    } else if (chapterIndex > 0) {
+      const prevPages = computePagesForChapter(chapterIndex - 1);
+      goToChapter(chapterIndex - 1, Math.max(0, prevPages.length - 1));
+    }
+  }, [settings.readingMode, safePageIndex, chapterIndex, computePagesForChapter, goToChapter]);
+
+  const handleNextPage = useCallback(() => {
+    if (settings.readingMode === 'scroll') {
+      const step = Math.max(240, scrollViewportHeightRef.current * 0.78);
+      const maxY = Math.max(0, scrollContentHeightRef.current - scrollViewportHeightRef.current);
+      if (scrollOffsetRef.current >= maxY - 12 && chapterIndex < maxChapterIdx) {
+        goToChapter(chapterIndex + 1, 0);
+      } else {
+        const nextY = Math.min(maxY, scrollOffsetRef.current + step);
+        scrollOffsetRef.current = nextY;
+        scrollRef.current?.scrollTo({ y: nextY, animated: true });
+      }
+      return;
+    }
+
+    if (safePageIndex + 1 < pages.length) {
+      setPageIndex(safePageIndex + 1);
+    } else if (chapterIndex < maxChapterIdx) {
+      goToChapter(chapterIndex + 1, 0);
+    }
+  }, [settings.readingMode, safePageIndex, pages.length, chapterIndex, maxChapterIdx, goToChapter]);
+
+  /**
+   * 3-Zone Reading Canvas Tap Handler:
+   * - Left 28%: Previous page (and hides toolbars if open)
+   * - Center 44%: Toggle top & bottom toolbars (HUD Chrome)
+   * - Right 28%: Next page (and hides toolbars if open)
+   */
+  const handleCanvasTap = useCallback(
+    (event: GestureResponderEvent) => {
+      if (autoScrolling) {
+        setAutoScrolling(false);
+        return;
+      }
+
+      const tapX = event.nativeEvent.pageX ?? width / 2;
+      const ratio = width > 0 ? tapX / width : 0.5;
+      const tapPagingEnabled = settings.tapToTurnPage ?? true;
+
+      if (tapPagingEnabled && ratio < 0.28) {
+        if (showChrome) setShowChrome(false);
+        handlePrevPage();
+      } else if (tapPagingEnabled && ratio > 0.72) {
+        if (showChrome) setShowChrome(false);
+        handleNextPage();
+      } else {
+        setShowChrome((prev) => !prev);
+      }
+    },
+    [autoScrolling, width, settings.tapToTurnPage, showChrome, handlePrevPage, handleNextPage]
+  );
+
+  // Horizontal swipe gesture for Paged Mode
+  const handleTouchStart = useCallback((e: GestureResponderEvent) => {
+    touchStartRef.current = {
+      x: e.nativeEvent.pageX,
+      y: e.nativeEvent.pageY,
+    };
+  }, []);
+
+  const handleTouchEnd = useCallback(
+    (e: GestureResponderEvent) => {
+      if (settings.readingMode !== 'paged' || !touchStartRef.current) return;
+      const dx = e.nativeEvent.pageX - touchStartRef.current.x;
+      const dy = e.nativeEvent.pageY - touchStartRef.current.y;
+      touchStartRef.current = null;
+
+      if (Math.abs(dx) >= 48 && Math.abs(dy) < 50) {
+        if (showChrome) setShowChrome(false);
+        if (dx < 0) {
+          handleNextPage();
+        } else {
+          handlePrevPage();
+        }
+      }
+    },
+    [settings.readingMode, showChrome, handleNextPage, handlePrevPage]
+  );
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+    scrollContentHeightRef.current = e.nativeEvent.contentSize.height;
+    scrollViewportHeightRef.current = e.nativeEvent.layoutMeasurement.height;
+  }, []);
 
   const speakBlockAt = useCallback(
     (chIdx: number, bIdx: number) => {
@@ -254,7 +433,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       let cursor = bIdx;
       while (cursor < ch.blocks.length) {
         const blk = ch.blocks[cursor];
-        if (blk.type !== 'divider' && blk.text.trim().length > 0) {
+        if (blk.type !== 'divider' && blk.type !== 'image' && blk.text.trim().length > 0) {
           break;
         }
         cursor += 1;
@@ -274,7 +453,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       }
 
       const block = ch.blocks[cursor];
-      if (block.type === 'divider') return;
+      if (block.type === 'divider' || block.type === 'image') return;
 
       setTtsBlockIndex(cursor);
       setTtsActive(true);
@@ -314,6 +493,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     stopSpeaking();
     setTtsPlaying(false);
     setTtsActive(false);
+    setSleepTimerMinutes(null);
     ttsPlayingRef.current = false;
   };
 
@@ -337,20 +517,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     }
   };
 
-  const handlePrevPage = () => {
-    if (safePageIndex > 0) {
-      setPageIndex(safePageIndex - 1);
-    } else if (chapterIndex > 0) {
-      goToChapter(chapterIndex - 1, 0);
-    }
-  };
-
-  const handleNextPage = () => {
-    if (safePageIndex + 1 < pages.length) {
-      setPageIndex(safePageIndex + 1);
-    } else if (chapterIndex < maxChapterIdx) {
-      goToChapter(chapterIndex + 1, 0);
-    }
+  const handleCycleSleepTimer = () => {
+    const idx = SLEEP_TIMER_PRESETS.indexOf(sleepTimerMinutes);
+    const next = SLEEP_TIMER_PRESETS[(idx + 1) % SLEEP_TIMER_PRESETS.length];
+    setSleepTimerMinutes(next);
   };
 
   const handleJumpToBlock = (targetChapterIdx: number, targetBlockIdx: number) => {
@@ -358,29 +528,18 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       setPdfViewMode('reflow');
     }
     if (settings.readingMode === 'paged') {
-      const targetChapter = chapters[targetChapterIdx];
-      if (targetChapter) {
-        const computedPages = paginateChapterBlocks(
-          targetChapter.blocks,
-          Math.min(width, 720),
-          height - insets.top - insets.bottom,
-          settings.fontSize,
-          settings.lineHeight,
-          settings.paragraphSpacing,
-          settings.horizontalPadding
-        );
-        const foundPage = computedPages.findIndex((p) =>
-          p.some((item) => item.blockIndex === targetBlockIdx)
-        );
-        goToChapter(targetChapterIdx, foundPage >= 0 ? foundPage : 0, targetBlockIdx);
-        return;
-      }
+      const computedPages = computePagesForChapter(targetChapterIdx);
+      const foundPage = computedPages.findIndex((p) =>
+        p.some((item) => item.blockIndex === targetBlockIdx)
+      );
+      goToChapter(targetChapterIdx, foundPage >= 0 ? foundPage : 0, targetBlockIdx);
+      return;
     }
     goToChapter(targetChapterIdx, 0, targetBlockIdx);
   };
 
-  const handleBlockPress = (blockIndex: number, block: ContentBlock) => {
-    if (block.type === 'divider') return;
+  const openNoteEditor = (blockIndex: number, block: ContentBlock) => {
+    if (block.type === 'divider' || block.type === 'image') return;
     setSelectedBlockForNote({
       blockIndex,
       quote: block.text,
@@ -395,6 +554,27 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           key={`blk-${blockIndex}`}
           style={[styles.divider, { backgroundColor: theme.border }]}
         />
+      );
+    }
+
+    if (block.type === 'image') {
+      return (
+        <Pressable
+          key={`blk-${blockIndex}`}
+          onPress={handleCanvasTap}
+          style={[styles.imageBlockWrap, { marginBottom: settings.paragraphSpacing }]}
+        >
+          <Image
+            source={{ uri: block.uri }}
+            style={[styles.comicImage, { height: Math.max(360, height * 0.68) }]}
+            resizeMode="contain"
+          />
+          {block.caption ? (
+            <Text style={[styles.imageCaption, { color: theme.textSecondary }]}>
+              {block.caption}
+            </Text>
+          ) : null}
+        </Pressable>
       );
     }
 
@@ -417,6 +597,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       : 'transparent';
 
     const commonLineHeight = Math.round(settings.fontSize * settings.lineHeight);
+    const indentPrefix = settings.firstLineIndent ? '\u3000\u3000' : '';
+    const alignStyle = settings.textAlign === 'justify' ? 'justify' : 'left';
 
     const renderInnerContent = () => {
       if (block.type === 'heading') {
@@ -457,6 +639,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                 lineHeight: commonLineHeight,
                 fontStyle: 'italic',
                 fontFamily,
+                textAlign: alignStyle,
               }}
             >
               {block.text}
@@ -513,7 +696,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                 color: theme.text,
                 fontSize: settings.fontSize,
                 lineHeight: commonLineHeight,
+                fontWeight: bodyWeight,
                 fontFamily,
+                textAlign: alignStyle,
               }}
             >
               {block.text}
@@ -529,9 +714,12 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               color: theme.text,
               fontSize: settings.fontSize,
               lineHeight: commonLineHeight,
+              fontWeight: bodyWeight,
               fontFamily,
+              textAlign: alignStyle,
             }}
           >
+            {indentPrefix}
             {block.runs.map((run, rIdx) => (
               <Text
                 key={rIdx}
@@ -559,21 +747,23 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             color: theme.text,
             fontSize: settings.fontSize,
             lineHeight: commonLineHeight,
+            fontWeight: bodyWeight,
             fontFamily,
+            textAlign: alignStyle,
           }}
         >
+          {indentPrefix}
           {block.text}
         </Text>
       );
     };
 
     return (
-      <TouchableOpacity
+      <Pressable
         key={`blk-${blockIndex}`}
-        accessibilityRole="button"
-        accessibilityHint="轻点添加或编辑划线与读书笔记"
-        activeOpacity={0.84}
-        onPress={() => handleBlockPress(blockIndex, block)}
+        onPress={handleCanvasTap}
+        onLongPress={() => openNoteEditor(blockIndex, block)}
+        delayLongPress={300}
         style={[
           styles.blockWrapper,
           {
@@ -588,7 +778,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       >
         {renderInnerContent()}
         {annotation?.note ? (
-          <View
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => openNoteEditor(blockIndex, block)}
             style={[
               styles.inlineNotePill,
               { backgroundColor: theme.elevatedSurface, borderColor: theme.border },
@@ -598,19 +790,20 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             <Text style={[styles.inlineNoteText, { color: theme.textSecondary }]} numberOfLines={2}>
               {annotation.note}
             </Text>
-          </View>
+          </TouchableOpacity>
         ) : null}
-      </TouchableOpacity>
+      </Pressable>
     );
   };
 
   const chapterProgressPercent = Math.round(
     ((chapterIndex + 1) / Math.max(1, chapters.length)) * 100
   );
+  const dimmerAlpha = Math.max(0, Math.min(0.6, 1 - (settings.brightness ?? 1)));
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      {/* Top Toolbar (Monochromatic, 44pt targets per toolbars.md & buttons.md) */}
+      {/* Top Toolbar */}
       {showChrome ? (
         <View
           style={[
@@ -624,7 +817,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         >
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="返回书架"
+            accessibilityLabel={t.tabs.bookshelf}
             onPress={onBack}
             style={styles.topIconBtn}
           >
@@ -633,7 +826,6 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="隐藏工具栏进入沉浸阅读"
             onPress={() => setShowChrome(false)}
             style={styles.topCenter}
           >
@@ -651,7 +843,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           <View style={styles.topRightActions}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="全文搜索"
+              accessibilityLabel={t.reader.searchPlaceholder}
               onPress={() => setSearchVisible(true)}
               style={styles.topIconBtn}
             >
@@ -659,7 +851,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={ttsPlaying ? '暂停语音朗读' : '开始语音朗读'}
+              accessibilityLabel={t.reader.listen}
               onPress={handleToggleTtsFromHeader}
               style={styles.topIconBtn}
             >
@@ -671,7 +863,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={isCurrentChapterBookmarked ? '取消本章书签' : '添加本章书签'}
+              accessibilityLabel={t.reader.drawerBookmarks}
               accessibilityState={{ selected: isCurrentChapterBookmarked }}
               onPress={() => {
                 if (!currentChapter) return;
@@ -691,6 +883,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           </View>
         </View>
       ) : (
+        /* Ultra-minimal quiet header in immersive full-screen mode */
         <View
           style={[
             styles.minimalStatusBar,
@@ -700,21 +893,16 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           <Text style={[styles.minimalText, { color: theme.textSecondary }]} numberOfLines={1}>
             {currentChapter?.title}
           </Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="显示阅读工具栏"
-            onPress={() => setShowChrome(true)}
-            style={styles.restoreMenuBtn}
-          >
-            <Text style={[styles.minimalActionText, { color: theme.accent }]}>
-              {t.reader.showToolbar}
-            </Text>
-          </TouchableOpacity>
+          <Text style={[styles.minimalPercent, { color: theme.textSecondary }]}>
+            {settings.readingMode === 'paged'
+              ? `${safePageIndex + 1}/${pages.length}`
+              : `${chapterProgressPercent}%`}
+          </Text>
         </View>
       )}
 
       {/* Apple-style Segmented Control for PDF Dual Mode */}
-      {book.format === 'pdf' && content.pdfBase64 ? (
+      {showChrome && book.format === 'pdf' && content.pdfBase64 ? (
         <View
           style={[
             styles.pdfModeWrap,
@@ -764,8 +952,14 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         </View>
       ) : null}
 
-      {/* Main Reading Canvas (Distraction-free, pure content) */}
-      <View style={styles.canvasWrap}>
+      {/* Main Reading Canvas with full-width 3-Zone Tap & Swipe Support */}
+      <Pressable
+        onPress={handleCanvasTap}
+        style={styles.fullWidthStage}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        <View style={styles.canvasWrap}>
         {book.format === 'pdf' && pdfViewMode === 'original' && content.pdfBase64 ? (
           <PdfOriginalViewer
             pdfBase64={content.pdfBase64}
@@ -778,6 +972,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         ) : settings.readingMode === 'scroll' ? (
           <ScrollView
             ref={scrollRef}
+            onScroll={handleScroll}
+            scrollEventThrottle={32}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
               styles.scrollBody,
@@ -787,7 +983,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               },
             ]}
           >
-            {currentChapter?.blocks.map((block, idx) => renderBlock(block, idx))}
+            <Pressable onPress={handleCanvasTap} style={styles.tapFill}>
+              {currentChapter?.blocks.map((block, idx) => renderBlock(block, idx))}
+            </Pressable>
 
             {/* Chapter Navigation Footer */}
             <View style={[styles.chapterFooter, { borderTopColor: theme.border }]}>
@@ -833,8 +1031,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             </View>
           </ScrollView>
         ) : (
-          /* Paged Mode */
-          <View style={styles.pagedContainer}>
+          /* Paged Mode: Full-screen tap zones + swipe left/right */
+          <Pressable onPress={handleCanvasTap} style={styles.pagedContainer}>
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={[
@@ -847,67 +1045,27 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               )}
             </ScrollView>
 
+            {/* Quiet bottom footer in Paged mode */}
             <View
               style={[
-                styles.pagedControlRow,
-                { borderTopColor: theme.border, backgroundColor: theme.background },
+                styles.pagedFooterBar,
+                {
+                  paddingBottom: showChrome ? 8 : Math.max(insets.bottom, 10),
+                  paddingHorizontal: settings.horizontalPadding,
+                },
               ]}
             >
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={t.reader.prevPage}
-                onPress={handlePrevPage}
-                disabled={chapterIndex === 0 && safePageIndex === 0}
-                style={[
-                  styles.pageFlipBtn,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                    opacity: chapterIndex === 0 && safePageIndex === 0 ? 0.4 : 1,
-                  },
-                ]}
-              >
-                <Ionicons name="chevron-back" size={17} color={theme.text} />
-                <Text style={[styles.pageFlipText, { color: theme.text }]}>
-                  {t.reader.prevPage}
-                </Text>
-              </TouchableOpacity>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t.reader.showToolbar}
-                onPress={() => setShowChrome((prev) => !prev)}
-                style={styles.pageCenterTap}
-              >
-                <Text style={[styles.pageIndicator, { color: theme.textSecondary }]}>
-                  {safePageIndex + 1} / {pages.length} · {chapterIndex + 1}/{chapters.length}
-                </Text>
-              </Pressable>
-
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={t.reader.nextPage}
-                onPress={handleNextPage}
-                disabled={chapterIndex === maxChapterIdx && safePageIndex + 1 >= pages.length}
-                style={[
-                  styles.pageFlipBtn,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                    opacity:
-                      chapterIndex === maxChapterIdx && safePageIndex + 1 >= pages.length ? 0.4 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.pageFlipText, { color: theme.text }]}>
-                  {t.reader.nextPage}
-                </Text>
-                <Ionicons name="chevron-forward" size={17} color={theme.text} />
-              </TouchableOpacity>
+              <Text style={[styles.pagedFooterText, { color: theme.textSecondary }]}>
+                {t.reader.remainingMins(remainingMinutes)}
+              </Text>
+              <Text style={[styles.pagedFooterText, { color: theme.textSecondary }]}>
+                {safePageIndex + 1} / {pages.length} · {chapterIndex + 1}/{chapters.length}
+              </Text>
             </View>
-          </View>
+          </Pressable>
         )}
-      </View>
+        </View>
+      </Pressable>
 
       {/* Floating TTS Player */}
       {ttsActive ? (
@@ -918,12 +1076,14 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             totalBlocks={currentChapter?.blocks.length ?? 1}
             rate={settings.ttsRate}
             autoNextChapter={settings.ttsAutoNextChapter}
+            sleepTimerMinutes={sleepTimerMinutes}
             themeId={settings.theme}
             language={language}
             onTogglePlay={handleToggleTtsPlay}
             onPrev={() => speakBlockAt(chapterIndex, Math.max(0, ttsBlockIndex - 1))}
             onNext={() => speakBlockAt(chapterIndex, ttsBlockIndex + 1)}
             onCycleRate={handleCycleTtsRate}
+            onCycleSleepTimer={handleCycleSleepTimer}
             onToggleAutoNext={() =>
               onUpdateSettings({ ttsAutoNextChapter: !settings.ttsAutoNextChapter })
             }
@@ -975,7 +1135,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                 />
               </View>
               <Text style={[styles.scrubMeta, { color: theme.textSecondary }]}>
-                {chapterIndex + 1} / {chapters.length} ({chapterProgressPercent}%)
+                {chapterIndex + 1}/{chapters.length} ({chapterProgressPercent}%) ·{' '}
+                {t.reader.remainingMins(remainingMinutes)}
               </Text>
             </View>
 
@@ -1044,27 +1205,43 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={
-                settings.readingMode === 'paged' ? t.reader.scrollMode : t.reader.pagedMode
-              }
-              style={styles.bottomActionBtn}
-              onPress={() =>
-                onUpdateSettings({
-                  readingMode: settings.readingMode === 'scroll' ? 'paged' : 'scroll',
-                })
-              }
-            >
-              <Ionicons
-                name={settings.readingMode === 'paged' ? 'albums-outline' : 'swap-vertical-outline'}
-                size={21}
-                color={theme.text}
-              />
-              <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
-                {settings.readingMode === 'paged' ? t.reader.pagedMode : t.reader.scrollMode}
-              </Text>
-            </TouchableOpacity>
+            {settings.readingMode === 'scroll' ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t.reader.autoScroll}
+                style={styles.bottomActionBtn}
+                onPress={() => {
+                  setAutoScrolling((v) => !v);
+                  if (!autoScrolling) setShowChrome(false);
+                }}
+              >
+                <Ionicons
+                  name={autoScrolling ? 'pause-circle-outline' : 'play-circle-outline'}
+                  size={21}
+                  color={autoScrolling ? theme.accent : theme.text}
+                />
+                <Text
+                  style={[
+                    styles.bottomActionLabel,
+                    { color: autoScrolling ? theme.accent : theme.textSecondary },
+                  ]}
+                >
+                  {autoScrolling ? t.reader.autoScrollActive : t.reader.autoScroll}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t.reader.scrollMode}
+                style={styles.bottomActionBtn}
+                onPress={() => onUpdateSettings({ readingMode: 'scroll' })}
+              >
+                <Ionicons name="albums-outline" size={21} color={theme.text} />
+                <Text style={[styles.bottomActionLabel, { color: theme.textSecondary }]}>
+                  {t.reader.pagedMode}
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               accessibilityRole="button"
@@ -1090,6 +1267,17 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         </View>
       ) : null}
 
+      {/* Non-blocking Eye-Care Brightness Dimmer Overlay */}
+      {dimmerAlpha > 0.01 ? (
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: `rgba(0, 0, 0, ${dimmerAlpha.toFixed(2)})` },
+          ]}
+        />
+      ) : null}
+
       {/* Sheets */}
       <ReaderDrawerModal
         visible={drawerVisible}
@@ -1105,6 +1293,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         onSelectAnnotation={handleJumpToBlock}
         onDeleteBookmark={onDeleteBookmark}
         onDeleteAnnotation={onDeleteAnnotation}
+        onExportNotes={() => {
+          shareBookAnnotations(book, bookAnnotations, language);
+        }}
         onClose={() => setDrawerVisible(false)}
       />
 
@@ -1153,6 +1344,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             speakBlockAt(chapterIndex, selectedBlockForNote.blockIndex);
           }
         }}
+        onShareQuote={(noteText) => {
+          if (!selectedBlockForNote || !currentChapter) return;
+          shareSingleQuote(book, currentChapter.title, selectedBlockForNote.quote, noteText);
+        }}
         onClose={() => setSelectedBlockForNote(null)}
       />
     </View>
@@ -1200,21 +1395,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 44,
+    paddingBottom: 6,
+    gap: 12,
   },
   minimalText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '500',
+    opacity: 0.72,
   },
-  restoreMenuBtn: {
-    height: 44,
-    paddingLeft: 12,
-    justifyContent: 'center',
-  },
-  minimalActionText: {
-    fontSize: 13,
+  minimalPercent: {
+    fontSize: 11,
     fontWeight: '600',
+    opacity: 0.72,
+    fontVariant: ['tabular-nums'],
   },
   pdfModeWrap: {
     paddingHorizontal: 16,
@@ -1249,6 +1443,10 @@ const styles = StyleSheet.create({
   pdfModeText: {
     fontSize: 13,
   },
+  fullWidthStage: {
+    flex: 1,
+    width: '100%',
+  },
   canvasWrap: {
     flex: 1,
     width: '100%',
@@ -1256,10 +1454,26 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   scrollBody: {
-    paddingTop: 22,
+    paddingTop: 18,
+    flexGrow: 1,
+  },
+  tapFill: {
+    flexGrow: 1,
   },
   blockWrapper: {
     borderRadius: 10,
+  },
+  imageBlockWrap: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  comicImage: {
+    width: '100%',
+    borderRadius: 8,
+  },
+  imageCaption: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   headingText: {
     fontWeight: '700',
@@ -1337,40 +1551,21 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   pagedContent: {
-    paddingTop: 20,
+    paddingTop: 16,
     paddingBottom: 16,
+    flexGrow: 1,
   },
-  pagedControlRow: {
+  pagedFooterBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 8,
+    paddingTop: 6,
   },
-  pageFlipBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 14,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  pageFlipText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  pageCenterTap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-  },
-  pageIndicator: {
-    fontSize: 12,
-    fontWeight: '600',
+  pagedFooterText: {
+    fontSize: 11,
+    fontWeight: '500',
+    opacity: 0.72,
+    fontVariant: ['tabular-nums'],
   },
   ttsWrap: {
     width: '100%',

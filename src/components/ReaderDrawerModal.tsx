@@ -28,6 +28,7 @@ interface ReaderDrawerModalProps {
   onSelectAnnotation: (chapterIndex: number, blockIndex: number) => void;
   onDeleteBookmark: (bookmarkId: string) => void;
   onDeleteAnnotation: (annotationId: string) => void;
+  onExportNotes?: () => void;
   onClose: () => void;
 }
 
@@ -45,15 +46,18 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
   onSelectAnnotation,
   onDeleteBookmark,
   onDeleteAnnotation,
+  onExportNotes,
   onClose,
 }) => {
   const theme = READER_THEMES[themeId];
   const t = TRANSLATIONS[language];
   const [activeTab, setActiveTab] = useState<'toc' | 'bookmarks' | 'notes'>(initialTab);
+  const [exportedFeedback, setExportedFeedback] = useState(false);
 
   React.useEffect(() => {
     if (visible) {
       setActiveTab(initialTab);
+      setExportedFeedback(false);
     }
   }, [visible, initialTab]);
 
@@ -127,6 +131,24 @@ export const ReaderDrawerModal: React.FC<ReaderDrawerModalProps> = ({
               })}
             </View>
           </View>
+
+          {activeTab === 'notes' && annotations.length > 0 && onExportNotes ? (
+            <View style={styles.exportRow}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  onExportNotes();
+                  setExportedFeedback(true);
+                }}
+                style={[styles.exportBtn, { backgroundColor: theme.accentSoft }]}
+              >
+                <Ionicons name="share-outline" size={16} color={theme.accent} />
+                <Text style={[styles.exportBtnText, { color: theme.accent }]}>
+                  {exportedFeedback ? t.reader.exportedNotice : `${t.reader.exportNotes} (Markdown)`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
 
           <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent}>
             {activeTab === 'toc' ? (
@@ -346,6 +368,22 @@ const styles = StyleSheet.create({
   segmentWrap: {
     paddingHorizontal: 16,
     paddingBottom: 12,
+  },
+  exportRow: {
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+  },
+  exportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: 11,
+  },
+  exportBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   segmentTrack: {
     flexDirection: 'row',

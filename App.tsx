@@ -35,6 +35,7 @@ import {
   saveReadingProgress,
   saveReadingStats,
   updateBookLastRead,
+  updateBookMeta,
 } from './src/storage/bookStorage';
 import {
   Annotation,
@@ -340,6 +341,14 @@ export default function App() {
     });
   }, []);
 
+  const handleUpdateBookMeta = useCallback(
+    async (bookId: string, patch: Partial<Pick<Book, 'isFavorite' | 'isFinished'>>) => {
+      const updated = await updateBookMeta(bookId, patch);
+      setBooks(updated);
+    },
+    []
+  );
+
   const isReaderActive = Boolean(activeBook && activeContent);
   const statusBarStyle = isReaderActive
     ? READER_THEMES[settings.theme].isDark
@@ -407,6 +416,7 @@ export default function App() {
                 onImportBook={handleImportBook}
                 onOpenBook={handleOpenBook}
                 onDeleteBook={handleDeleteBook}
+                onUpdateBookMeta={handleUpdateBookMeta}
                 onJumpToStats={() => setActiveTab('stats')}
               />
             ) : activeTab === 'stats' ? (

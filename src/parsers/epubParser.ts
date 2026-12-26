@@ -285,7 +285,7 @@ export async function parseEpubBook(bytes: Uint8Array, fileName: string): Promis
       `第 ${chapters.length + 1} 章`;
 
     const plainText = blocks
-      .map((b) => (b.type === 'divider' ? '' : b.text))
+      .map((b) => (b.type === 'divider' || b.type === 'image' ? '' : b.text))
       .filter(Boolean)
       .join('\n');
 

@@ -22,6 +22,7 @@ interface AnnotationModalProps {
   onSave: (color: HighlightColor, note: string) => void;
   onDelete?: () => void;
   onSpeakFromHere: () => void;
+  onShareQuote?: (note: string) => void;
   onClose: () => void;
 }
 
@@ -36,6 +37,7 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
   onSave,
   onDelete,
   onSpeakFromHere,
+  onShareQuote,
   onClose,
 }) => {
   const theme = READER_THEMES[themeId];
@@ -163,6 +165,19 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
                 </Text>
               </TouchableOpacity>
 
+              {onShareQuote ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => onShareQuote(note.trim())}
+                  style={[styles.secondaryBtn, { backgroundColor: theme.segmentTrack }]}
+                >
+                  <Ionicons name="share-outline" size={18} color={theme.text} />
+                  <Text style={[styles.secondaryText, { color: theme.text }]}>
+                    {t.reader.shareQuote}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+
               {existingAnnotation && onDelete ? (
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -174,9 +189,6 @@ export const AnnotationModal: React.FC<AnnotationModalProps> = ({
                   style={[styles.deleteBtn, { backgroundColor: theme.segmentTrack }]}
                 >
                   <Ionicons name="trash-outline" size={18} color={theme.destructiveText} />
-                  <Text style={[styles.deleteText, { color: theme.destructiveText }]}>
-                    {t.reader.deleteBtn}
-                  </Text>
                 </TouchableOpacity>
               ) : null}
             </View>
